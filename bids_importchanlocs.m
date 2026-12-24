@@ -34,13 +34,14 @@ function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, el
         return
     end
     % channels.tsv: name, type and units are the first three columns (BIDS);
-    % optional columns such as status come in any order, so they are found by
-    % their header. Reading status from column 4 put low_cutoff values into
-    % chanlocs.status on iEEG datasets (e.g. OpenNeuro ds004696, ds004080).
-    colStatus = []; colStatusDesc = [];
+    % optional columns such as status and reference come in any order, so they
+    % are found by their header. Reading status from column 4 put low_cutoff
+    % values into chanlocs.status on iEEG datasets (e.g. OpenNeuro ds004696, ds004080).
+    colStatus = []; colStatusDesc = []; colRef = [];
     if size(channelData,2) > 1
         colStatus     = find(strcmpi(channelData(1,:), 'status'), 1);
         colStatusDesc = find(strcmpi(channelData(1,:), 'status_description'), 1);
+        colRef        = find(strcmpi(channelData(1,:), 'reference'), 1);
     end
     for iChan = 2:size(channelData,1)
         if size(channelData,2) == 1
@@ -58,6 +59,16 @@ function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, el
             end
             if ~isempty(colStatusDesc)
                 chanlocs(iChan-1).status_description = channelData{iChan,colStatusDesc};
+            end
+            if ~isempty(colRef)
+                % blank, n/a or NaN (bids_loadfile turns a column of n/a into NaN): keep the existing reference
+                refName = channelData{iChan,colRef};
+                if ~isempty(refName) && ~(isnumeric(refName) && all(isnan(refName)))
+                    refName = local_str(refName);
+                    if ~isempty(refName) && ~strcmpi(refName, 'n/a')
+                        chanlocs(iChan-1).ref = refName;
+                    end
+                end
             end
         end
     end
