@@ -1,5 +1,6 @@
 function test_bids_importchanlocs
     disp(which('bids_importchanlocs'));
+    disp(which('pop_importbids'));
     folder = tempname;
     mkdir(folder);
     cleanup = onCleanup(@() rmdir(folder, 's'));
@@ -32,7 +33,27 @@ function test_bids_importchanlocs
     % 8, no reference column
     checkImport(channelFile, elecFile, ['name\ttype\tunits\tstatus\n' ...
         'C3\tEEG\tuV\tgood\nC4\tEEG\tuV\tbad\n'], existing, {'Fz' 'Fz'}, {'good' 'bad'});
-    disp('test_bids_importchanlocs: 8 cases passed');
+
+    % 9, pop_importbids without electrodes.tsv (standard template lookup)
+    checkBidsImport(fullfile(folder, 'bids_std'), {'C3' 'C4' 'Pz'}, ...
+        '{"TaskName":"rest","SamplingFrequency":100}', ...
+        ['name\ttype\tunits\treference\tstatus\tstatus_description\n' ...
+         'C3\tEEG\tuV\tCz\tgood\tn/a\nC4\tEEG\tuV\tCz\tbad\tnoisy\nPz\tEEG\tuV\tCz\tgood\tn/a\n'], ...
+        {'Cz' 'Cz' 'Cz'}, {'good' 'bad' 'good'}, {'n/a' 'noisy' 'n/a'});
+
+    % 10, pop_importbids without electrodes.tsv (EGI template lookup)
+    egiNames    = arrayfun(@(k) sprintf('E%d', k), 1:32, 'UniformOutput', false);
+    egiStatuses = repmat({'good'}, 1, 32);
+    egiStatuses{2} = 'bad';
+    egiLines = cell(1, 32);
+    for k = 1:32
+        egiLines{k} = sprintf('E%d\tEEG\tuV\tCz\t%s\n', k, egiStatuses{k});
+    end
+    checkBidsImport(fullfile(folder, 'bids_egi'), egiNames, ...
+        '{"TaskName":"rest","SamplingFrequency":100,"Manufacturer":"EGI"}', ...
+        [header [egiLines{:}]], repmat({'Cz'}, 1, 32), egiStatuses, {});
+
+    disp('test_bids_importchanlocs: 10 cases passed');
 end
 
 function checkImport(channelFile, elecFile, contents, chanlocs, expectedRef, expectedStatus)
@@ -51,4 +72,40 @@ function checkImport(channelFile, elecFile, contents, chanlocs, expectedRef, exp
         strjoin(expectedRef, ', '), strjoin(cellfun(@char, ref, 'UniformOutput', false), ', '));
     assert(isequal({B.chanlocs.status}, expectedStatus), 'Expected statuses %s, got %s', ...
         strjoin(expectedStatus, ', '), strjoin({B.chanlocs.status}, ', '));
+end
+
+function checkBidsImport(root, labels, eegJson, channelsTsv, expectedRef, expectedStatus, expectedDesc)
+    eegDir = fullfile(root, 'sub-01', 'eeg');
+    outDir = fullfile(root, 'out');
+    mkdir(eegDir);
+    writeText(fullfile(root, 'dataset_description.json'), '{"Name":"test","BIDSVersion":"1.9.0"}');
+    writeText(fullfile(eegDir, 'sub-01_task-rest_eeg.json'), eegJson);
+    writeText(fullfile(eegDir, 'sub-01_task-rest_channels.tsv'), channelsTsv);
+    A = eeg_emptyset;
+    A.nbchan = numel(labels);
+    A.srate  = 100;
+    A.pnts   = 10;
+    A.trials = 1;
+    A.data   = zeros(A.nbchan, A.pnts, 'single');
+    A.xmin   = 0;
+    A.xmax   = (A.pnts - 1) / A.srate;
+    if ~exist('standard_1005.elc', 'file')
+        addpath(fullfile(fileparts(which('dipfitdefs.m')), 'standard_BEM', 'elec'));
+    end
+    evalc('pop_saveset(A, ''filename'', ''sub-01_task-rest_eeg.set'', ''filepath'', eegDir);');
+    evalc('[~, ALLEEG] = pop_importbids(root, ''outputdir'', outDir);');
+    B = ALLEEG(1);
+    assert(all(~cellfun(@isempty, {B.chanlocs.theta})), 'Expected looked-up coordinates');
+    assert(isequal({B.chanlocs.ref}, expectedRef), 'Unexpected chanlocs.ref after pop_importbids');
+    assert(isequal({B.chanlocs.status}, expectedStatus), 'Unexpected chanlocs.status after pop_importbids');
+    if ~isempty(expectedDesc)
+        assert(isequal({B.chanlocs.status_description}, expectedDesc), 'Unexpected status_description after pop_importbids');
+    end
+    assert(strcmp(B.ref, expectedRef{1}), 'Expected EEG.ref %s, got %s', expectedRef{1}, char(B.ref));
+end
+
+function writeText(file, contents)
+    fid = fopen(file, 'wt');
+    fprintf(fid, contents);
+    fclose(fid);
 end
