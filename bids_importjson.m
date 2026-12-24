@@ -40,7 +40,12 @@ function curjsondata = bids_importjson(curFile, ext, oriFile)
         curjsondata = readjson(curFile);
     end
     curFolder = fileparts(curFile);
-    % Never climb above the root of the disk or past an empty relative path.
+    if isempty(curFolder) && ~isempty(curFile)
+        % Continue a relative path from the current folder, as in hasDatasetRoot.
+        curFolder = pwd;
+        curFile = fullfile(curFolder, curFile);
+    end
+    % Never climb above the root of the disk.
     climb = ~isTopLevel(curFile) && ~strcmp(fileparts(curFolder), curFolder);
     if climb && nargin < 3 && ~hasDatasetRoot(curFolder)
         warning('bids_importjson:noDatasetRoot', ...

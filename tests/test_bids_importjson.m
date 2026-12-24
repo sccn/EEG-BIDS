@@ -38,7 +38,12 @@ function test_bids_importjson
     writeFile('README', 'Test dataset');
     checkImport(file, '_eeg.json', inherited, '');
     checkImport(events, '_events.json', struct([]), '');
-    disp('test_bids_importjson: 7 cases passed');
+
+    % A missing relative file can inherit from above the current folder.
+    cd(fullfile(ds, 'sub-01'));
+    missing = fullfile('eeg', 'sub-01_task-rest_run-2_eeg.json');
+    checkImport(missing, '_eeg.json', struct('PowerLineFrequency', 50), '');
+    disp('test_bids_importjson: 8 cases passed');
 end
 
 function checkImport(file, ext, expected, warningId)
