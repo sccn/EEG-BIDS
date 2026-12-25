@@ -7,6 +7,8 @@
 %   localFile      - Name of the localfile
 %   globalFile     - Name of the global file if the local file cannot be
 %                    found
+%
+% Note: keeps name and reference columns as text in channels.tsv and electrodes.tsv.
 
 function data = bids_loadfile(localFile, globalFile, rawFlag)
 [~,~,ext] = fileparts(localFile);
@@ -61,6 +63,25 @@ end
 function res = importtsv( fileName)
 
 res = loadtxt( fileName, 'verbose', 'off', 'delim', [ 9 ]);
+
+% BIDS defines name and reference in channels.tsv and electrodes.tsv as text
+if ~isempty(res) && ~isempty(regexpi(fileName, '(channels|electrodes)\.tsv$', 'once'))
+    resText = loadtxt( fileName, 'verbose', 'off', 'delim', [ 9 ], 'convert', 'off' );
+    textCols = false(1, size(res, 2));
+    textCols(1) = true;
+    for iCol = 1:size(res, 2)
+        if ischar(res{1, iCol}) && any(strcmpi(strtrim(res{1, iCol}), {'name', 'reference'}))
+            textCols(iCol) = true;
+        end
+    end
+    for iCol = find(textCols)
+        for iRow = 1:size(res, 1)
+            if isnumeric(res{iRow, iCol}) && ~isempty(res{iRow, iCol})
+                res{iRow, iCol} = strtrim(resText{iRow, iCol});
+            end
+        end
+    end
+end
 
 for iCol = 1:size(res,2)
     % search for NaNs in numerical array
