@@ -137,6 +137,6 @@ function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, el
 end
 
 function s = local_str(x)
-% channel name as text (bids_loadfile turns numeric-looking names into numbers)
+% channel name as trimmed text (with numeric fallback for existing chanlocs labels)
 if ischar(x), s = strtrim(x); elseif isstring(x), s = strtrim(char(x)); else, s = num2str(x); end
 end
