@@ -1247,6 +1247,7 @@ DATA.chanlocs = chanlocs;
 % -------------------------
 function EEG = bids_chan_lookup(EEG, infodata)
 
+old = EEG.chanlocs;
 EGIflag = false;
 if isfield(infodata, 'ManufacturersModelName') && contains(lower(infodata.ManufacturersModelName), 'ges')
     EGIflag = true;
@@ -1260,4 +1261,10 @@ else
    dipfitdefs;
    EEG = eeg_checkchanlocs(EEG);
    EEG = pop_chanedit(EEG, 'cleanlabels', 'on', 'lookup', template_models(2).chanfile);
+end
+% the lookup rebuilds chanlocs and drops these fields
+if ~isempty(old) && numel(old) == numel(EEG.chanlocs)
+    for f = {'ref' 'status' 'status_description'}
+        if isfield(old, f{1}), [EEG.chanlocs.(f{1})] = old.(f{1}); end
+    end
 end

@@ -1,5 +1,7 @@
 % bids_importjson - Import json file following BIDS key-based inheritance rule
 %                   (https://bids-specification.readthedocs.io/en/stable/common-principles.html#the-inheritance-principle)
+%                   If no parent folder contains README or dataset_description.json,
+%                   only the given file is read and a warning is printed.
 %
 % Usage:
 %    curjsondata = bids_importjson(curFile, ext)
@@ -37,7 +39,20 @@ function curjsondata = bids_importjson(curFile, ext, oriFile)
     else
         curjsondata = readjson(curFile);
     end
-    if ~isTopLevel(curFile)
+    curFolder = fileparts(curFile);
+    if isempty(curFolder) && ~isempty(curFile)
+        % Continue a relative path from the current folder, as in hasDatasetRoot.
+        curFolder = pwd;
+        curFile = fullfile(curFolder, curFile);
+    end
+    % Never climb above the root of the disk.
+    climb = ~isTopLevel(curFile) && ~strcmp(fileparts(curFolder), curFolder);
+    if climb && nargin < 3 && ~hasDatasetRoot(curFolder)
+        warning('bids_importjson:noDatasetRoot', ...
+            'No dataset_description.json or README in the folders above %s: reading this file only', curFile);
+        climb = false;
+    end
+    if climb
         upperFile = fullfile(fileparts(fileparts(curFile)), ['*' ext]);
         % resolve wildcard if applicable
         upperFileDir = dir(upperFile);
@@ -75,6 +90,19 @@ function curjsondata = bids_importjson(curFile, ext, oriFile)
             str = [str 10 fgetl(fid) ];
         end
         str(1) = [];
+    end
+
+    % Check this folder and its parents before looking for inherited sidecars.
+    function res = hasDatasetRoot(folder)
+        res = true;
+        while true
+            if isempty(folder), folder = pwd; end % Continue a relative path from the current folder.
+            if isTopLevel(fullfile(folder, 'x.json')), return; end
+            parent = fileparts(folder);
+            if strcmp(parent, folder), break; end
+            folder = parent;
+        end
+        res = false;
     end
 
     function res = isTopLevel(curfile)

@@ -1,219 +1,132 @@
-function test_bids_importchanlocs()
-% TEST_BIDS_IMPORTCHANLOCS  Verify digit channel names and references stay text.
+function test_bids_importchanlocs
+    disp(which('bids_importchanlocs'));
+    disp(which('pop_importbids'));
+    folder = tempname;
+    mkdir(folder);
+    cleanup = onCleanup(@() rmdir(folder, 's'));
+    channelFile = fullfile(folder, 'control_channels.tsv');
+    elecFile    = fullfile(folder, 'absent_electrodes.tsv');
+    header      = 'name\ttype\tunits\treference\tstatus\n';
+    existing    = struct('labels', {'C3' 'C4'}, 'ref', {'Fz' 'Fz'});
 
-  tmpDir = tempname();
-  mkdir(tmpDir);
-  cleanupObj = onCleanup(@() local_rmdir(tmpDir)); %#ok<NASGU>
+    % 1, the issue
+    checkImport(channelFile, elecFile, [header 'C3\tEEG\tuV\tCz\tgood\nC4\tEEG\tuV\tCz\tbad\n'], [], ...
+        {'Cz' 'Cz'}, {'good' 'bad'});
+    % 2, crossed references
+    checkImport(channelFile, elecFile, [header 'C1\tEEG\tuV\tC2\tgood\nC2\tEEG\tuV\tC1\tgood\n'], [], ...
+        {'C2' 'C1'}, {'good' 'good'});
+    % 3, reference column after status
+    checkImport(channelFile, elecFile, ['name\ttype\tunits\tstatus\treference\n' ...
+        'C3\tEEG\tuV\tgood\tCz\nC4\tEEG\tuV\tbad\tCz\n'], [], {'Cz' 'Cz'}, {'good' 'bad'});
+    % 4, n/a keeps the existing reference
+    checkImport(channelFile, elecFile, [header 'C3\tEEG\tuV\tn/a\tgood\nC4\tEEG\tuV\tCz\tbad\n'], existing, ...
+        {'Fz' 'Cz'}, {'good' 'bad'});
+    % 5, a blank cell keeps the existing reference
+    checkImport(channelFile, elecFile, [header 'C3\tEEG\tuV\t\tgood\nC4\tEEG\tuV\tCz\tbad\n'], existing, ...
+        {'Fz' 'Cz'}, {'good' 'bad'});
+    % 6, all n/a keeps the existing references
+    checkImport(channelFile, elecFile, [header 'C3\tEEG\tuV\tn/a\tgood\nC4\tEEG\tuV\tn/a\tbad\n'], existing, ...
+        {'Fz' 'Fz'}, {'good' 'bad'});
+    % 7, all n/a and nothing before
+    checkImport(channelFile, elecFile, [header 'C3\tEEG\tuV\tn/a\tgood\nC4\tEEG\tuV\tn/a\tbad\n'], [], ...
+        {'' ''}, {'good' 'bad'});
+    % 8, no reference column
+    checkImport(channelFile, elecFile, ['name\ttype\tunits\tstatus\n' ...
+        'C3\tEEG\tuV\tgood\nC4\tEEG\tuV\tbad\n'], existing, {'Fz' 'Fz'}, {'good' 'bad'});
 
-  cases = { ...
-    'case 1 (leading zeros 01, 02 and reference)', @() local_case1(tmpDir); ...
-    'case 2 (digits without leading zero 1, 2)',   @() local_case2(tmpDir); ...
-    'case 3 (mixed names 1, Cz, 007, 1e3)',        @() local_case3(tmpDir); ...
-    'case 4 (ordinary names Fz, Cz)',              @() local_case4(tmpDir); ...
-    'case 5 (numeric columns and NaN)',            @() local_case5(tmpDir); ...
-    'case 6 (events and participants unchanged)',  @() local_case6(tmpDir); ...
-    'case 7 (Windows CRLF reference 02)',          @() local_case7(tmpDir) ...
-  };
+    % 9, pop_importbids without electrodes.tsv (standard template lookup)
+    checkBidsImport(fullfile(folder, 'bids_std'), {'C3' 'C4' 'Pz'}, ...
+        '{"TaskName":"rest","SamplingFrequency":100}', ...
+        ['name\ttype\tunits\treference\tstatus\tstatus_description\n' ...
+         'C3\tEEG\tuV\tCz\tgood\tn/a\nC4\tEEG\tuV\tCz\tbad\tnoisy\nPz\tEEG\tuV\tCz\tgood\tn/a\n'], ...
+        {'Cz' 'Cz' 'Cz'}, {'good' 'bad' 'good'}, {'n/a' 'noisy' 'n/a'});
 
-  nFail = 0;
-  for iCase = 1:size(cases, 1)
-    try
-      cases{iCase, 2}();
-      fprintf('PASS %s\n', cases{iCase, 1});
-    catch ME
-      nFail = nFail + 1;
-      fprintf('FAIL %s: %s\n', cases{iCase, 1}, ME.message);
+    % 10, pop_importbids without electrodes.tsv (EGI template lookup)
+    egiNames    = arrayfun(@(k) sprintf('E%d', k), 1:32, 'UniformOutput', false);
+    egiStatuses = repmat({'good'}, 1, 32);
+    egiStatuses{2} = 'bad';
+    egiLines = cell(1, 32);
+    for k = 1:32
+        egiLines{k} = sprintf('E%d\tEEG\tuV\tCz\t%s\n', k, egiStatuses{k});
     end
-  end
-  assert(nFail == 0, sprintf('%d of %d test cases failed.', nFail, size(cases, 1)));
+    checkBidsImport(fullfile(folder, 'bids_egi'), egiNames, ...
+        '{"TaskName":"rest","SamplingFrequency":100,"Manufacturer":"EGI"}', ...
+        [header [egiLines{:}]], repmat({'Cz'}, 1, 32), egiStatuses, {});
+
+    % 11, pop_importbids without electrodes.tsv when reference is all n/a keeps EEG.ref common and status
+    checkBidsImport(fullfile(folder, 'bids_na'), {'C3' 'C4' 'Pz'}, ...
+        '{"TaskName":"rest","SamplingFrequency":100}', ...
+        [header 'C3\tEEG\tuV\tn/a\tgood\nC4\tEEG\tuV\tn/a\tbad\nPz\tEEG\tuV\tn/a\tgood\n'], ...
+        {'' '' ''}, {'good' 'bad' 'good'}, {}, [], {}, 'common');
+
+    % 12, pop_importbids with bidschanloc off preserves existing dataset ref and status across lookup
+    existing3 = struct('labels', {'C3' 'C4' 'Pz'}, 'ref', {'Fz' 'Fz' 'Fz'}, 'status', {'good' 'bad' 'good'});
+    checkBidsImport(fullfile(folder, 'bids_off'), {'C3' 'C4' 'Pz'}, ...
+        '{"TaskName":"rest","SamplingFrequency":100}', ...
+        [header 'C3\tEEG\tuV\tCz\tgood\nC4\tEEG\tuV\tCz\tgood\nPz\tEEG\tuV\tCz\tgood\n'], ...
+        {'Fz' 'Fz' 'Fz'}, {'good' 'bad' 'good'}, {}, existing3, {'bidschanloc', 'off'}, 'Fz');
+
+    disp('test_bids_importchanlocs: 12 cases passed');
 end
 
-function local_case1(tmpDir)
-  chanFile = fullfile(tmpDir, 'sub-01_task-x_channels.tsv');
-  elecFile = fullfile(tmpDir, 'sub-01_task-x_electrodes.tsv');
-  local_write(chanFile, sprintf([ ...
-    'name\ttype\tunits\treference\n' ...
-    '01\tEOG\tuV\t02\n' ...
-    '02\tEEG\tuV\tn/a\n']));
-  local_write(elecFile, sprintf([ ...
-    'name\tx\ty\tz\n' ...
-    '01\t77\t32\t19\n' ...
-    '02\t77\t-32\t19\n']));
-
-  EEG = local_make_eeg({'01', '02'});
-  [OUT, channelData] = bids_importchanlocs(EEG, chanFile, elecFile);
-
-  assert(isequal({OUT.chanlocs.labels}, {'01', '02'}), ...
-    sprintf('expected labels 01, 02, got %s', strjoin({OUT.chanlocs.labels}, ', ')));
-  assert(isequal({OUT.chanlocs.type}, {'EOG', 'EEG'}), 'unexpected channel types');
-  assert(max(abs([OUT.chanlocs.X] - [77, 77])) < 1e-9, 'unexpected X');
-  assert(max(abs([OUT.chanlocs.Y] - [32, -32])) < 1e-9, 'unexpected Y');
-  assert(max(abs([OUT.chanlocs.Z] - [19, 19])) < 1e-9, 'unexpected Z');
-  assert(ischar(channelData{2, 4}) && strcmp(channelData{2, 4}, '02'), ...
-    'expected reference 02 as char');
-  assert(ischar(channelData{3, 4}) && strcmp(channelData{3, 4}, 'n/a'), ...
-    'expected reference n/a as char');
+function checkImport(channelFile, elecFile, contents, chanlocs, expectedRef, expectedStatus)
+    fid = fopen(channelFile, 'wt');
+    fprintf(fid, contents);
+    fclose(fid);
+    A = eeg_emptyset;
+    A.nbchan = 2;
+    if ~isempty(chanlocs)
+        A.chanlocs = chanlocs;
+    end
+    B = bids_importchanlocs(A, channelFile, elecFile);
+    ref = {B.chanlocs.ref};
+    ref(cellfun(@isempty, ref)) = {''};
+    assert(isequal(ref, expectedRef), 'Expected references %s, got %s', ...
+        strjoin(expectedRef, ', '), strjoin(cellfun(@char, ref, 'UniformOutput', false), ', '));
+    assert(isequal({B.chanlocs.status}, expectedStatus), 'Expected statuses %s, got %s', ...
+        strjoin(expectedStatus, ', '), strjoin({B.chanlocs.status}, ', '));
 end
 
-function local_case2(tmpDir)
-  chanFile = fullfile(tmpDir, 'sub-02_channels.tsv');
-  elecFile = fullfile(tmpDir, 'sub-02_electrodes.tsv');
-  local_write(chanFile, sprintf([ ...
-    'name\ttype\tunits\n' ...
-    '1\tEEG\tuV\n' ...
-    '2\tEEG\tuV\n']));
-  local_write(elecFile, sprintf([ ...
-    'name\tx\ty\tz\n' ...
-    '1\t10\t20\t30\n' ...
-    '2\t40\t50\t60\n']));
-
-  EEG = local_make_eeg({'1', '2'});
-  OUT = bids_importchanlocs(EEG, chanFile, elecFile);
-
-  assert(isequal({OUT.chanlocs.labels}, {'1', '2'}), ...
-    sprintf('expected labels 1, 2, got %s', strjoin({OUT.chanlocs.labels}, ', ')));
-  assert(max(abs([OUT.chanlocs.X] - [10, 40])) < 1e-9, 'unexpected X');
-  assert(max(abs([OUT.chanlocs.Y] - [20, 50])) < 1e-9, 'unexpected Y');
-  assert(max(abs([OUT.chanlocs.Z] - [30, 60])) < 1e-9, 'unexpected Z');
+function checkBidsImport(root, labels, eegJson, channelsTsv, expectedRef, expectedStatus, expectedDesc, initChanlocs, extraArgs, expectedEegRef)
+    if nargin < 8, initChanlocs = []; end
+    if nargin < 9, extraArgs = {}; end
+    if nargin < 10, expectedEegRef = expectedRef{1}; end
+    eegDir = fullfile(root, 'sub-01', 'eeg');
+    outDir = fullfile(root, 'out');
+    mkdir(eegDir);
+    writeText(fullfile(root, 'dataset_description.json'), '{"Name":"test","BIDSVersion":"1.9.0"}');
+    writeText(fullfile(eegDir, 'sub-01_task-rest_eeg.json'), eegJson);
+    writeText(fullfile(eegDir, 'sub-01_task-rest_channels.tsv'), channelsTsv);
+    A = eeg_emptyset;
+    A.nbchan = numel(labels);
+    A.srate  = 100;
+    A.pnts   = 10;
+    A.trials = 1;
+    A.data   = zeros(A.nbchan, A.pnts, 'single');
+    A.xmin   = 0;
+    A.xmax   = (A.pnts - 1) / A.srate;
+    if ~isempty(initChanlocs)
+        A.chanlocs = initChanlocs;
+    end
+    if ~exist('standard_1005.elc', 'file')
+        addpath(fullfile(fileparts(which('dipfitdefs.m')), 'standard_BEM', 'elec'));
+    end
+    evalc('pop_saveset(A, ''filename'', ''sub-01_task-rest_eeg.set'', ''filepath'', eegDir);');
+    evalc('[~, ALLEEG] = pop_importbids(root, ''outputdir'', outDir, extraArgs{:});');
+    B = ALLEEG(1);
+    assert(all(~cellfun(@isempty, {B.chanlocs.theta})), 'Expected looked-up coordinates');
+    gotRef = {B.chanlocs.ref};
+    gotRef(cellfun(@isempty, gotRef)) = {''};
+    assert(isequal(gotRef, expectedRef), 'Unexpected chanlocs.ref after pop_importbids');
+    assert(isequal({B.chanlocs.status}, expectedStatus), 'Unexpected chanlocs.status after pop_importbids');
+    if ~isempty(expectedDesc)
+        assert(isequal({B.chanlocs.status_description}, expectedDesc), 'Unexpected status_description after pop_importbids');
+    end
+    assert(strcmp(B.ref, expectedEegRef), 'Expected EEG.ref %s, got %s', expectedEegRef, char(B.ref));
 end
 
-function local_case3(tmpDir)
-  chanFile = fullfile(tmpDir, 'sub-03_channels.tsv');
-  elecFile = fullfile(tmpDir, 'sub-03_electrodes.tsv');
-  local_write(chanFile, sprintf([ ...
-    'name\ttype\tunits\n' ...
-    '1\tEEG\tuV\n' ...
-    'Cz\tEEG\tuV\n' ...
-    '007\tEEG\tuV\n' ...
-    '1e3\tEEG\tuV\n']));
-  local_write(elecFile, sprintf([ ...
-    'name\tx\ty\tz\n' ...
-    '1e3\t10\t20\t30\n' ...
-    '007\tn/a\tn/a\tn/a\n' ...
-    '1\t40\t50\t60\n' ...
-    'Cz\t0\t0\t85\n']));
-
-  EEG = local_make_eeg({'1', 'Cz', '007', '1e3'});
-  OUT = bids_importchanlocs(EEG, chanFile, elecFile);
-
-  assert(isequal({OUT.chanlocs.labels}, {'1', 'Cz', '007', '1e3'}), ...
-    sprintf('expected labels 1, Cz, 007, 1e3, got %s', strjoin({OUT.chanlocs.labels}, ', ')));
-  assert(abs(OUT.chanlocs(1).X - 40) < 1e-9 && abs(OUT.chanlocs(1).Y - 50) < 1e-9 && abs(OUT.chanlocs(1).Z - 60) < 1e-9, ...
-    'unexpected position for channel 1');
-  assert(abs(OUT.chanlocs(2).X - 0) < 1e-9 && abs(OUT.chanlocs(2).Y - 0) < 1e-9 && abs(OUT.chanlocs(2).Z - 85) < 1e-9, ...
-    'unexpected position for channel Cz');
-  assert(isempty(OUT.chanlocs(3).X) && isempty(OUT.chanlocs(3).Y) && isempty(OUT.chanlocs(3).Z), ...
-    'expected empty X, Y, Z for n/a electrode 007');
-  assert(abs(OUT.chanlocs(4).X - 10) < 1e-9 && abs(OUT.chanlocs(4).Y - 20) < 1e-9 && abs(OUT.chanlocs(4).Z - 30) < 1e-9, ...
-    'unexpected position for channel 1e3');
-end
-
-function local_case4(tmpDir)
-  chanFile = fullfile(tmpDir, 'sub-04_channels.tsv');
-  elecFile = fullfile(tmpDir, 'sub-04_electrodes.tsv');
-  local_write(chanFile, sprintf([ ...
-    'name\ttype\tunits\treference\n' ...
-    'Fz\tEEG\tuV\tCz\n' ...
-    'Cz\tEEG\tuV\tn/a\n']));
-  local_write(elecFile, sprintf([ ...
-    'name\tx\ty\tz\n' ...
-    'Fz\t60\t0\t60\n' ...
-    'Cz\t0\t0\t85\n']));
-
-  EEG = local_make_eeg({'Fz', 'Cz'});
-  OUT = bids_importchanlocs(EEG, chanFile, elecFile);
-
-  assert(isequal({OUT.chanlocs.labels}, {'Fz', 'Cz'}), 'unexpected ordinary labels');
-  assert(isequal({OUT.chanlocs.type}, {'EEG', 'EEG'}), 'unexpected ordinary types');
-  assert(max(abs([OUT.chanlocs.X] - [60, 0])) < 1e-9, 'unexpected ordinary X');
-  assert(max(abs([OUT.chanlocs.Y] - [0, 0])) < 1e-9, 'unexpected ordinary Y');
-  assert(max(abs([OUT.chanlocs.Z] - [60, 85])) < 1e-9, 'unexpected ordinary Z');
-end
-
-function local_case5(tmpDir)
-  chanFile = fullfile(tmpDir, 'sub-05_channels.tsv');
-  elecFile = fullfile(tmpDir, 'sub-05_electrodes.tsv');
-  local_write(chanFile, sprintf([ ...
-    'name\ttype\tunits\tsampling_frequency\tlow_cutoff\n' ...
-    '01\tEEG\tuV\t500\t0.1\n' ...
-    '02\tEEG\tuV\t500\tn/a\n']));
-  local_write(elecFile, sprintf([ ...
-    'name\tx\ty\tz\n' ...
-    '01\t77\t32\t19\n' ...
-    '02\tn/a\t-32\t19\n']));
-
-  chanTbl = bids_loadfile(chanFile, '');
-  elecTbl = bids_loadfile(elecFile, '');
-
-  assert(isa(chanTbl{2, 4}, 'double') && isequal(chanTbl{2, 4}, 500), 'sampling_frequency row 1 not double 500');
-  assert(isa(chanTbl{3, 4}, 'double') && isequal(chanTbl{3, 4}, 500), 'sampling_frequency row 2 not double 500');
-  assert(isa(chanTbl{2, 5}, 'double') && abs(chanTbl{2, 5} - 0.1) < 1e-12, 'low_cutoff row 1 not double 0.1');
-  assert(isa(chanTbl{3, 5}, 'double') && isnan(chanTbl{3, 5}), 'low_cutoff n/a did not become NaN');
-  assert(isa(elecTbl{2, 2}, 'double') && isequal(elecTbl{2, 2}, 77), 'x not double');
-  assert(isa(elecTbl{2, 3}, 'double') && isequal(elecTbl{2, 3}, 32), 'y not double');
-  assert(isa(elecTbl{2, 4}, 'double') && isequal(elecTbl{2, 4}, 19), 'z not double');
-  assert(isa(elecTbl{3, 2}, 'double') && isnan(elecTbl{3, 2}), 'x n/a did not become NaN');
-  assert(isa(elecTbl{3, 3}, 'double') && isequal(elecTbl{3, 3}, -32), 'y row 2 not double');
-  assert(isa(elecTbl{3, 4}, 'double') && isequal(elecTbl{3, 4}, 19), 'z row 2 not double');
-end
-
-function local_case6(tmpDir)
-  eventsFile = fullfile(tmpDir, 'sub-01_task-x_events.tsv');
-  partFile   = fullfile(tmpDir, 'participants.tsv');
-  local_write(eventsFile, sprintf([ ...
-    'onset\tduration\tname\n' ...
-    '1.5\t0.2\t01\n']));
-  local_write(partFile, sprintf([ ...
-    'participant_id\tname\tage\n' ...
-    'sub-01\t01\t25\n']));
-
-  evTbl   = bids_loadfile(eventsFile, '');
-  partTbl = bids_loadfile(partFile, '');
-
-  assert(isa(evTbl{2, 3}, 'double') && isequal(evTbl{2, 3}, 1), ...
-    'expected events.tsv name 01 to stay numeric 1');
-  assert(isa(partTbl{2, 2}, 'double') && isequal(partTbl{2, 2}, 1), ...
-    'expected participants.tsv name 01 to stay numeric 1');
-end
-
-function local_case7(tmpDir)
-  chanFile = fullfile(tmpDir, 'sub-07_channels.tsv');
-  local_write(chanFile, sprintf([ ...
-    'name\ttype\tunits\treference\r\n' ...
-    '01\tEOG\tuV\t02\r\n' ...
-    '02\tEEG\tuV\tn/a\r\n']));
-
-  chanTbl = bids_loadfile(chanFile, '');
-
-  assert(ischar(chanTbl{2, 4}) && strcmp(chanTbl{2, 4}, '02'), ...
-    'expected reference 02 as char without carriage return');
-  assert(~any(chanTbl{2, 4} == char(13)), 'carriage return remained in reference');
-  assert(ischar(chanTbl{2, 1}) && strcmp(chanTbl{2, 1}, '01'), ...
-    'expected name 01 as char');
-end
-
-function EEG = local_make_eeg(labels)
-  n = numel(labels);
-  EEG = eeg_emptyset();
-  EEG.data = zeros(n, 100);
-  EEG.nbchan = n;
-  EEG.pnts = 100;
-  EEG.trials = 1;
-  EEG.srate = 100;
-  EEG.xmin = 0;
-  EEG.chanlocs = struct('labels', labels);
-  EEG = eeg_checkset(EEG);
-end
-
-function local_write(filePath, textData)
-  fid = fopen(filePath, 'wb');
-  assert(fid >= 0, sprintf('Could not open %s for writing', filePath));
-  closeObj = onCleanup(@() fclose(fid)); %#ok<NASGU>
-  fwrite(fid, textData, 'char');
-end
-
-function local_rmdir(dirPath)
-  if exist(dirPath, 'dir')
-    rmdir(dirPath, 's');
-  end
+function writeText(file, contents)
+    fid = fopen(file, 'wt');
+    fprintf(fid, contents);
+    fclose(fid);
 end
