@@ -63,7 +63,8 @@ else
     for iEvent = 2:size(eventData,1)
         events(end+1).latency  = eventData{iEvent,1}*EEG.srate+1; % convert to samples
         if EEG.trials > 1
-            events(end).epoch = floor(events(end).latency/EEG.pnts)+1;
+            % Use the nearest sample's trial (latencies start at 1).
+            events(end).epoch = floor((events(end).latency-0.5)/EEG.pnts)+1;
         end
         events(end).duration   = eventData{iEvent,2}*EEG.srate;   % convert to samples
         bids.eventInfo = {'onset' 'latency'; 'duration' 'duration'}; % order in events.tsv: onset duration
