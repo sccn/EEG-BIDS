@@ -406,7 +406,6 @@ for iSubject = opt.subjects
                 eegFile       = filterFiles(eegFile      , opt.bidstask);
                 infoFile      = filterFiles(infoFile     , opt.bidstask);
                 channelFile   = filterFiles(channelFile  , opt.bidstask);
-                elecFile      = filterFiles(elecFile     , opt.bidstask);
                 eventFile     = filterFiles(eventFile    , opt.bidstask);
                 eventDescFile = filterFiles(eventDescFile, opt.bidstask);
                 coordFile     = filterFiles(coordFile    , opt.bidstask);
@@ -695,7 +694,15 @@ for iSubject = opt.subjects
                         % channel location data
                         % ---------------------
                         selected_chanfile = bids_get_file(eegFileRaw(1:end-8), '_channels.tsv', channelFile);
-                        selected_elecfile = bids_get_file(eegFileRaw(1:end-8), '_electrodes.tsv', elecFile);
+                        elecCandidates = elecFile;
+                        if ~isempty(opt.bidstask)
+                            % Prefer this recording's task over shared electrode tables.
+                            elecTasks = regexpi({elecFile.name}, '(?<=^|_)task-[^_]+', 'match', 'once');
+                            matching = find(strcmpi(elecTasks, task));
+                            shared = find(cellfun(@isempty, elecTasks));
+                            elecCandidates = elecFile([matching shared]);
+                        end
+                        selected_elecfile = bids_get_file(eegFileRaw(1:end-8), '_electrodes.tsv', elecCandidates);
                         if strcmpi(opt.bidschanloc, 'on')
                             [EEG, channelData, elecData] = bids_importchanlocs(EEG, selected_chanfile, selected_elecfile);
                             if isempty(EEG.chanlocs) || ~isfield(EEG.chanlocs, 'theta') || all(cellfun(@isempty, { EEG.chanlocs.theta }))
