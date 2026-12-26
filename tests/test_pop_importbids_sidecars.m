@@ -68,7 +68,7 @@ function test_pop_importbids_sidecars
         assert(~isempty(data.elecinfo) && data.elecinfo{2,2} == 11, 'Missing coordinates for %s', label);
     end
     checkCoordsystems(EEG, folder);
-    disp('test_pop_importbids_sidecars: 17 imports passed');
+    disp('test_pop_importbids_sidecars: 21 imports passed');
 end
 
 function checkCoordsystems(EEG, folder)
@@ -110,6 +110,25 @@ function checkCoordsystems(EEG, folder)
     writeElectrodes(fullfile(eegDir, 'sub-01'));
     writeCoordsystem(fullfile(eegDir, 'sub-01_acq-other'), 'CTF');
     writeCoordsystem(fullfile(eegDir, 'sub-01'), 'CapTrak');
+    checkPositions(root, {captrak}, {'CapTrak'});
+
+    % Shared electrodes take priority over another digitization, even for the same task.
+    otherRows = sprintf('name\tx\ty\tz\nFPz\t41\t5\t7');
+    for stem = ["sub-01_task-x_acq-other" "sub-01_acq-other"]
+        other = fullfile(eegDir, stem + "_electrodes.tsv");
+        writelines(otherRows, other);
+        checkPositions(root, {captrak}, {'CapTrak'});
+        delete(other);
+    end
+
+    % Matching both task and run must not override the shared coordinate frame.
+    [root, eegDir] = newDataset(EEG, folder, 'run', "task-x_run-1");
+    writeElectrodes(fullfile(eegDir, 'sub-01'));
+    writeCoordsystem(fullfile(eegDir, 'sub-01'), 'CapTrak');
+    other = fullfile(eegDir, 'sub-01_task-x_acq-other_run-1');
+    writeCoordsystem(other, 'CTF');
+    checkPositions(root, {captrak}, {'CapTrak'});
+    writelines(otherRows, [other '_electrodes.tsv']);
     checkPositions(root, {captrak}, {'CapTrak'});
 end
 

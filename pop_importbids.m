@@ -1023,24 +1023,34 @@ recording = strsplit(stem, '_');
 isElectrodes = strcmp(ext, '_electrodes.tsv');
 allowSpace = isElectrodes && ~any(startsWith(recording, 'space-'));
 allowAcq = isElectrodes && ~any(startsWith(recording, 'acq-'));
-best = -1;
+best = -Inf;
 for iFile = 1:numel(alternateFile)
     candidate = alternateFile(iFile);
     % Stop at the first folder with a match. Keep the first file on ties.
-    if best >= 0 && ~strcmp(candidate.folder, bestFolder), break; end
+    if ~isempty(filestr) && ~strcmp(candidate.folder, bestFolder), break; end
     if candidate.isdir, continue; end
     entities = strsplit(candidate.name(1:end-length(ext)), '_');
     if allowSpace
         entities(startsWith(entities, 'space-')) = [];
     end
-    if allowAcq
-        entities(startsWith(entities, 'acq-')) = [];
-    end
-    if numel(entities) > best && all(ismember(entities, recording))
-        best = numel(entities);
+    score = sidecarScore(entities, recording, allowAcq);
+    if score > best
+        best = score;
         bestFolder = candidate.folder;
         filestr = fullfile(candidate.folder, candidate.name);
     end
+end
+
+% Within a folder, prefer matching files, then digitizations with an unknown acq.
+function score = sidecarScore(entities, known, allowAcq)
+matched = ismember(entities, known);
+if all(matched)
+    score = numel(entities);
+elseif allowAcq && all(startsWith(entities(~matched), 'acq-'))
+    % Keep every fallback below zero, even when task and run both match.
+    score = -1 - numel(setdiff(known, entities));
+else
+    score = -Inf;
 end
 
 % get the coordsystem files of a recording and its electrodes file, one per space
@@ -1060,10 +1070,8 @@ for iFile = 1:numel(candidates)
     isSpace = startsWith(entities, 'space-');
     space = strjoin(entities(isSpace), '_');
     entities(isSpace) = [];
-    matched = ismember(entities, known);
-    % An acq label unknown to both files is accepted, but ranks last.
-    if ~all(matched | (allowAcq & startsWith(entities, 'acq-'))), continue; end
-    score = sum(matched) - sum(~matched);
+    score = sidecarScore(entities, known, allowAcq);
+    if score == -Inf, continue; end
     iSpace = find(strcmp(spaces, space), 1);
     if isempty(iSpace)
         iSpace = numel(spaces) + 1;
