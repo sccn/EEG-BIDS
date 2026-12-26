@@ -66,7 +66,80 @@ function test_bids_importchanlocs
         [header 'C3\tEEG\tuV\tCz\tgood\nC4\tEEG\tuV\tCz\tgood\nPz\tEEG\tuV\tCz\tgood\n'], ...
         {'Fz' 'Fz' 'Fz'}, {'good' 'bad' 'good'}, {}, existing3, {'bidschanloc', 'off'}, 'Fz');
 
-    disp('test_bids_importchanlocs: 12 cases passed');
+    % 13 to 18, electrodes.tsv without channels.tsv
+    A = eeg_emptyset;
+    A.nbchan = 2;
+    A.srate = 100;
+    A.pnts = 100;
+    A.trials = 1;
+    A.data = single([1; 2]*ones(1, 100));
+    A.xmin = 0;
+    A.xmax = 0.99;
+    A.chanlocs = struct('labels', {'C0' 'C1'});
+    A = eeg_checkset(A);
+    header = 'name\tx\ty\tz\n';
+    c0 = 'C0\t-32\t77\t19\n';
+    c1 = 'C1\t32\t74\t15\n';
+    extra = 'ZZ\t1\t2\t88\n';
+    both = {-32 77 19; 32 74 15};
+    onlyC1 = {[] [] []; 32 74 15};
+    rows = {[c1 c0], c1, [c0 c1 extra], [extra c0 c1]};
+    expected = {both, onlyC1, both, both};
+    for k = 1:4
+        writeText(elecFile, [header rows{k}]);
+        B = bids_importchanlocs(A, '', elecFile);
+        checkPositions(B, A.data, {'C0' 'C1'}, expected{k});
+    end
+
+    % Aligned names that differ only in case keep the recording's spelling.
+    writeText(elecFile, [header lower(c0) lower(c1)]);
+    B = bids_importchanlocs(A, '', elecFile);
+    checkPositions(B, A.data, {'C0' 'C1'}, both);
+
+    % 17, the extra EGI reference is not a data channel
+    egi = A;
+    [egi.chanlocs.labels] = deal('E1', 'E2');
+    writeText(elecFile, [header 'E1\t-32\t77\t19\nE2\t32\t74\t15\nCz\t1\t2\t88\n']);
+    B = bids_importchanlocs(egi, '', elecFile);
+    checkPositions(B, A.data, {'E1' 'E2'}, both);
+    assert(isequal({B.chaninfo.nodatchans.labels}, {'Cz'}), 'Expected Cz as the EGI reference');
+
+    % 18, no name in common: keep the positional assignment
+    writeText(elecFile, [header 'A\t-32\t77\t19\nB\t32\t74\t15\n']);
+    B = bids_importchanlocs(A, '', elecFile);
+    checkPositions(B, A.data, {'A' 'B'}, both);
+
+    unnamed = A;
+    unnamed.chanlocs = struct('type', {'EEG' 'EEG'});
+    B = bids_importchanlocs(unnamed, '', elecFile);
+    checkPositions(B, A.data, {'A' 'B'}, both);
+
+    % 19, import the reversed, shorter and longer files through pop_importbids
+    for k = 1:3
+        root = fullfile(folder, sprintf('bids_elec%d', k));
+        B = importElectrodesOnly(root, A, [header rows{k}]);
+        checkPositions(B, A.data, {'C0' 'C1'}, expected{k});
+    end
+    disp('test_bids_importchanlocs: 19 cases passed');
+end
+
+function checkPositions(B, data, labels, xyz)
+    assert(isequal({B.chanlocs.labels}, labels), 'Unexpected channel labels: %s', strjoin({B.chanlocs.labels}, ', '));
+    actual = [{B.chanlocs.X}; {B.chanlocs.Y}; {B.chanlocs.Z}]';
+    assert(isequal(cellfun(@isempty, actual), cellfun(@isempty, xyz)), 'Unexpected missing coordinates');
+    assert(all(abs([actual{:}] - [xyz{:}]) < 1e-9), 'Unexpected electrode positions');
+    assert(isequal(B.data, data), 'Channel data changed');
+end
+
+function B = importElectrodesOnly(root, A, electrodes)
+    eegDir = fullfile(root, 'sub-01', 'eeg');
+    mkdir(eegDir);
+    writeText(fullfile(root, 'dataset_description.json'), '{"Name":"test","BIDSVersion":"1.9.0"}');
+    writeText(fullfile(eegDir, 'sub-01_task-rest_eeg.json'), '{"TaskName":"rest","SamplingFrequency":100}');
+    writeText(fullfile(eegDir, 'sub-01_task-rest_electrodes.tsv'), electrodes);
+    evalc('pop_saveset(A, ''filename'', ''sub-01_task-rest_eeg.set'', ''filepath'', eegDir);');
+    evalc('[~, ALLEEG] = pop_importbids(root, ''outputdir'', fullfile(root, ''out''));');
+    B = eeg_checkset(ALLEEG(1), 'loaddata');
 end
 
 function checkImport(channelFile, elecFile, contents, chanlocs, expectedRef, expectedStatus)
