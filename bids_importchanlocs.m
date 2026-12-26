@@ -1,6 +1,6 @@
-% eeg_importchanlocs - import channel info from channels.tsv and electrodes.tsv%
+% bids_importchanlocs - import channel info from channels.tsv and electrodes.tsv
 % Usage:
-%    [EEG, channelData, elecData] = eeg_importchanlocs(EEG, channelFile, elecFile)
+%    [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, channelFile, elecFile, coordFiles)
 %
 % Inputs:
 %  'EEG'         - [struct] the EEG structure
@@ -12,6 +12,8 @@
 %                  e.g.
 %                  ~/BIDS_EXPORT/sub-01/ses-01/eeg/sub-01_ses-01_task-GoNogo_electrodes.tsv
 %
+%  'coordFiles'  - [cell array] optional EEG coordsystem.json paths
+%
 % Outputs:
 %
 %   EEG         - [struct] the EEG structure with channel info imported
@@ -20,9 +22,13 @@
 %
 %   elecData    - [cell array] imported data from electrodes.tsv
 %
+%   coordIndex  - index of the sidecar used for positions in mm, or []
+%
 % Authors: Dung Truong, Arnaud Delorme, 2022
 
-function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, elecFile)
+function [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, channelFile, elecFile, coordFiles)
+    coordIndex = [];
+    if nargin < 4, coordFiles = {}; end
     channelData = bids_loadfile(channelFile, '');
     elecData    = bids_loadfile(elecFile, '');
     if isfield(EEG, 'chanlocs')
@@ -94,6 +100,8 @@ function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, el
                 byName = false;
             end
         end
+        [factor, coordIndex] = electrodeUnits(elecFile, coordFiles);
+        replaced = false(1, numel(chanlocs));
         nIgnored = 0;
         for iElec = 2:size(elecData,1)
             if byName
@@ -103,12 +111,25 @@ function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, el
                 iChan = iElec - 1;
                 chanlocs(iChan).labels = elecData{iElec,1};
             end
-            chanlocs(iChan).X = elecData{iElec,2};
-            chanlocs(iChan).Y = elecData{iElec,3};
-            chanlocs(iChan).Z = elecData{iElec,4};
+            xyz = elecData(iElec,2:4);
+            if ~isempty(coordIndex) && all(cellfun(@(v) isnumeric(v) && isscalar(v), xyz))
+                xyz = num2cell([xyz{:}] * factor);
+                replaced(iChan) = true;
+            end
+            [chanlocs(iChan).X, chanlocs(iChan).Y, chanlocs(iChan).Z] = xyz{:};
             if ~isempty(colCoordSys) && ~isempty(elecData{iElec,colCoordSys}) && ~strcmpi(elecData{iElec,colCoordSys}, 'n/a')
                 chanlocs(iChan).coordinate_system = elecData{iElec,colCoordSys};
             end
+        end
+        if any(replaced)
+            % Refresh only the derived fields of positions replaced by the TSV.
+            updated = convertlocs(chanlocs(replaced), 'cart2topo');
+            for field = {'theta', 'radius', 'sph_theta', 'sph_phi', 'sph_radius'}
+                [chanlocs(replaced).(field{1})] = updated.(field{1});
+            end
+        end
+        if ~any(replaced) || ~any(isfinite([chanlocs(replaced).sph_radius]))
+            coordIndex = [];
         end
         if byName
             fprintf('Electrode positions matched to channels by name (the electrodes file lists another order or subset)\n');
@@ -139,6 +160,7 @@ function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, el
             warning('channel location file and EEG file do not have the same number of channels - ignoring channel location BIDS files');
             chanlocs = EEG.chanlocs;
             chaninfo = EEG.chaninfo;
+            coordIndex = [];
         else
             error('channel location file and EEG file do not have the same number of channels (and no channel location in the EEG file)');
         end
@@ -150,4 +172,27 @@ end
 function s = local_str(x)
 % channel name as trimmed text (with numeric fallback for existing chanlocs labels)
 if ischar(x), s = strtrim(x); elseif isstring(x), s = strtrim(char(x)); else, s = num2str(x); end
+end
+
+function [factor, index] = electrodeUnits(elecFile, coordFiles)
+% An unlabelled electrodes file matches only an unlabelled coordinate system.
+    factor = 1;
+    index = [];
+    space = fileSpace(elecFile);
+    matches = find(cellfun(@(file) isequal(fileSpace(file), space), coordFiles));
+    if numel(matches) ~= 1, return; end
+    coords = bids_importjson(coordFiles{matches}, '_coordsystem.json');
+    if ~isfield(coords, 'EEGCoordinateUnits') || ~ischar(coords.EEGCoordinateUnits), return; end
+    switch coords.EEGCoordinateUnits
+        case 'm',  factor = 1000;
+        case 'cm', factor = 10;
+        case 'mm', factor = 1;
+        otherwise, return;
+    end
+    index = matches;
+end
+
+function space = fileSpace(file)
+    [~, name] = fileparts(file);
+    space = regexp(name, '(?:^|_)space-([a-zA-Z0-9]+)_', 'tokens', 'once');
 end

@@ -139,7 +139,10 @@ end
 % ---------------------------
 function factor = checkunit(chaninfo, coordData, field)
     factor = 1;
-    if isfield(coordData, field) && isfield(chaninfo, 'unit')
+    if ~isfield(coordData, field) || isempty(coordData.(field)) || strcmpi(coordData.(field), 'n/a')
+        return;
+    end
+    if isfield(chaninfo, 'unit')
         if isequal(coordData.(field), 'mm') && isequal(chaninfo.unit, 'cm')
             factor = 1/10;
         elseif isequal(coordData.(field), 'mm') && isequal(chaninfo.unit, 'm')
