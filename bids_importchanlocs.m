@@ -86,13 +86,18 @@ function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, el
     if size(elecData,1) > 1
         isRAS = false;
         if ~isempty(coordFiles)
-            tmp = bids_importcoordsystemfile(struct('chaninfo', struct()), coordFiles);
-            if isfield(tmp.chaninfo, 'BIDS')
-                [~, filename] = fileparts(elecFile);
-                space = regexp(filename, '(?:^|_)space-([a-zA-Z0-9]+)_', 'tokens', 'once');
-                if isempty(space), space = {''}; end
-                isRAS = strcmp(bids_coordsystem_orientation(tmp.chaninfo.BIDS, space{1}), 'RAS');
+            % Read the frame without importing landmarks or head points (bidscoord off).
+            if ischar(coordFiles), coordFiles = {coordFiles}; end
+            systems = {};
+            for iCoord = 1:numel(coordFiles)
+                file = coordFiles{iCoord};
+                if isempty(file), continue; end
+                frame = bids_importjson(file, '_coordsystem.json');
+                frame.space = local_space(file);
+                systems{end+1} = frame;
             end
+            coords = struct('coordsystems', {systems});
+            isRAS = strcmp(bids_coordsystem_orientation(coords, local_space(elecFile)), 'RAS');
         end
         colCoordSys = find(strcmpi(elecData(1,:), 'coordinate_system'), 1); % EMG
         elecNames = cellfun(@local_str, elecData(2:end,1), 'UniformOutput', false);
@@ -173,6 +178,12 @@ function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, el
     end
     EEG.chanlocs = chanlocs;
     EEG.chaninfo = chaninfo;
+end
+
+function space = local_space(file)
+    [~, filename] = fileparts(file);
+    match = regexp(filename, '(?:^|_)space-([a-zA-Z0-9]+)_', 'tokens', 'once');
+    if isempty(match), space = ''; else, space = match{1}; end
 end
 
 function s = local_str(x)

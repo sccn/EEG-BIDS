@@ -60,10 +60,16 @@ function test_bids_coordsystem()
     pop_saveset(EEG, 'filename', 'sub-01_task-rest_eeg.set', 'filepath', folder);
     channels = [base '_task-rest_channels.tsv'];
     writeFile(channels, sprintf('name\ttype\tunits\nC0\tEEG\tuV\nC1\tEEG\tuV\n'));
-    for i = 1:3
+    for i = 1:4
       if i == 2, delete(channels); end
       flag = 'on';
-      if i == 3, flag = 'off'; end
+      if i >= 3, flag = 'off'; end
+      if i == 4
+        % Skipping unusable landmarks must still respect the electrode frame.
+        frame = cap;
+        frame.AnatomicalLandmarkCoordinates = 'n/a';
+        writeFile(coord, jsonencode(frame));
+      end
       [~, sets] = pop_importbids(root, 'outputdir', fullfile(root, sprintf('out%d', i)), 'bidscoord', flag);
       checkXYZ(sets(1).chanlocs, als);
       assert(abs(sets(1).chanlocs(1).theta + 22.6) < 0.1);
