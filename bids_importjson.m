@@ -1,7 +1,9 @@
 % bids_importjson - Import json file following BIDS key-based inheritance rule
 %                   (https://bids-specification.readthedocs.io/en/stable/common-principles.html#the-inheritance-principle)
+%                   Shared sidecars in the same folder are read first, with
+%                   more specific files taking precedence in that folder.
 %                   If no parent folder contains README or dataset_description.json,
-%                   only the given file is read and a warning is printed.
+%                   only files in its folder are read and a warning is printed.
 %
 % Usage:
 %    curjsondata = bids_importjson(curFile, ext)
@@ -45,11 +47,34 @@ function curjsondata = bids_importjson(curFile, ext, oriFile)
         curFolder = pwd;
         curFile = fullfile(curFolder, curFile);
     end
+    % Match whole entities in the requested folder, not in recursive wildcard lookups.
+    if nargin < 3 && ~isempty(curFile) && ~contains(oriFile, '*')
+        [~, name, extension] = fileparts(char(curFile));
+        ownParts = strsplit(name, '_');
+        shared = dir(fullfile(curFolder, ['*' ext]));
+        names = sort({shared(~[shared.isdir]).name});
+        names(strcmp(names, [name extension])) = [];
+        count = zeros(1, numel(names));
+        for s = 1:numel(names)
+            parts = strsplit(names{s}, '_');
+            if all(ismember(parts(1:end-1), ownParts(1:end-1)))
+                count(s) = numel(parts) - 1;
+            end
+        end
+
+        % Merge from general to specific, keeping filename order for ties.
+        [count, order] = sort(count);
+        sharedData = struct([]);
+        for s = order(count > 0)
+            sharedData = mergeStructures(sharedData, readjson(fullfile(curFolder, names{s})));
+        end
+        curjsondata = mergeStructures(sharedData, curjsondata);
+    end
     % Never climb above the root of the disk.
     climb = ~isTopLevel(curFile) && ~strcmp(fileparts(curFolder), curFolder);
     if climb && nargin < 3 && ~hasDatasetRoot(curFolder)
         warning('bids_importjson:noDatasetRoot', ...
-            'No dataset_description.json or README in the folders above %s: reading this file only', curFile);
+            'No dataset_description.json or README in the folders above %s: reading files in its folder only', curFile);
         climb = false;
     end
     if climb

@@ -67,7 +67,88 @@ function test_pop_importbids_sidecars
         checkEvent(events, 'SHARED', 129);
         assert(~isempty(data.elecinfo) && data.elecinfo{2,2} == 11, 'Missing coordinates for %s', label);
     end
-    disp('test_pop_importbids_sidecars: 12 imports passed');
+    checkCoordsystems(EEG, folder);
+    disp('test_pop_importbids_sidecars: 17 imports passed');
+end
+
+function checkCoordsystems(EEG, folder)
+    % CapTrak positions are rotated on import, CTF positions are not.
+    captrak = [5 -11 7];
+    ctf = [11 5 7];
+
+    % Two recordings, each with its own electrodes and coordsystem files.
+    [root, eegDir] = newDataset(EEG, folder, 'pair', ["task-x_acq-a" "task-x_acq-b"]);
+    writeElectrodes(fullfile(eegDir, 'sub-01_acq-a'));
+    writeElectrodes(fullfile(eegDir, 'sub-01_acq-b'));
+    writeCoordsystem(fullfile(eegDir, 'sub-01_acq-a'), 'CTF');
+    writeCoordsystem(fullfile(eegDir, 'sub-01_acq-b'), 'CapTrak');
+    checkPositions(root, {ctf captrak}, {'CTF' 'CapTrak'});
+
+    % The coordsystem follows the digitization chosen for the electrodes.
+    [root, eegDir] = newDataset(EEG, folder, 'digitizer', "task-x");
+    writeElectrodes(fullfile(eegDir, 'sub-01_acq-polhemus'));
+    writeCoordsystem(fullfile(eegDir, 'sub-01_acq-other'), 'CTF');
+    writeCoordsystem(fullfile(eegDir, 'sub-01_acq-polhemus'), 'CapTrak');
+    checkPositions(root, {captrak}, {'CapTrak'});
+
+    % A file of another task does not hide the shared file of a parent folder.
+    [root, eegDir] = newDataset(EEG, folder, 'parent', "task-x");
+    writeElectrodes(fullfile(eegDir, 'sub-01'));
+    writeCoordsystem(fullfile(eegDir, 'sub-01_task-y'), 'CTF');
+    writeCoordsystem(fullfile(root, 'sub-01', 'sub-01'), 'CapTrak');
+    checkPositions(root, {captrak}, {'CapTrak'});
+
+    % The space of the electrodes can be described in a parent folder.
+    [root, eegDir] = newDataset(EEG, folder, 'space', "task-x");
+    writeElectrodes(fullfile(eegDir, 'sub-01_space-CapTrak'));
+    writeCoordsystem(fullfile(eegDir, 'sub-01_space-CTF'), 'CTF');
+    writeCoordsystem(fullfile(root, 'space-CapTrak'), 'CapTrak');
+    checkPositions(root, {captrak}, {{'CTF' 'CapTrak'}});
+
+    % An unlabelled file wins over an acq label that nothing else carries.
+    [root, eegDir] = newDataset(EEG, folder, 'unlabelled', "task-x");
+    writeElectrodes(fullfile(eegDir, 'sub-01'));
+    writeCoordsystem(fullfile(eegDir, 'sub-01_acq-other'), 'CTF');
+    writeCoordsystem(fullfile(eegDir, 'sub-01'), 'CapTrak');
+    checkPositions(root, {captrak}, {'CapTrak'});
+end
+
+function [root, eegDir] = newDataset(EEG, folder, name, recordings)
+    root = fullfile(folder, name);
+    eegDir = fullfile(root, 'sub-01', 'eeg');
+    mkdir(eegDir);
+    writelines('{"Name":"x","BIDSVersion":"1.9.0"}', fullfile(root, 'dataset_description.json'));
+    writelines(["participant_id" "sub-01"], fullfile(root, 'participants.tsv'));
+    for recording = recordings
+        pop_saveset(EEG, 'filename', char("sub-01_" + recording + "_eeg.set"), 'filepath', eegDir);
+    end
+end
+
+function writeElectrodes(stem)
+    writelines(sprintf('name\tx\ty\tz\nFPz\t11\t5\t7'), [stem '_electrodes.tsv']);
+end
+
+function writeCoordsystem(stem, name)
+    writelines(jsonencode(struct('EEGCoordinateSystem', name, 'EEGCoordinateUnits', 'mm')), [stem '_coordsystem.json']);
+end
+
+function checkPositions(root, positions, systems)
+    [S, A] = pop_importbids(root, 'bidsevent', 'off', 'outputdir', tempname(fileparts(root)));
+    assert(isempty(S.etc.bidsimportinfo.faileddatasets));
+    assert(numel(A) == numel(positions));
+    for i = 1:numel(A)
+        loc = A(i).chanlocs(strcmpi({A(i).chanlocs.labels}, 'FPz'));
+        actual = [loc.X loc.Y loc.Z];
+        assert(max(abs(actual - positions{i})) < 1e-6, '%s, recording %d: expected %s, got %s', ...
+            root, i, mat2str(positions{i}), mat2str(actual));
+        info = A(i).chaninfo.BIDS;
+        if isfield(info, 'coordsystems')
+            names = cellfun(@(x) x.space, info.coordsystems, 'UniformOutput', false);
+        else
+            names = info.EEGCoordinateSystem;
+        end
+        assert(isequal(names, systems{i}), '%s, recording %d: wrong coordinate system metadata', root, i);
+    end
 end
 
 function writeEvent(stem, onset, type)

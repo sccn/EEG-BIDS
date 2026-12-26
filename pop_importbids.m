@@ -8,7 +8,7 @@
 %   bidsfolder - a loaded epoched EEG dataset structure.
 %     options are 'bidsevent', 'bidschanloc' of be turned 'on' (default) or 'off'
 %                 'outputdir' default is bidsfolder/derivatives/eeglab
-%                 'studyName' default is eeg
+%                 'studyName' default is the BIDS folder name
 %
 % Optional inputs:
 %  'studyName'   - [string] name of the STUDY
@@ -391,7 +391,7 @@ for iSubject = opt.subjects
             elecFile      = searchparent(subjectFolder{iFold}, '*_electrodes.tsv', bidsFolder);
             eventFile     = searchparent(subjectFolder{iFold}, '*_events.tsv', bidsFolder);
             eventDescFile = searchparent(subjectFolder{iFold}, '*_events.json', bidsFolder);
-            coordFile     = searchparent(subjectFolder{iFold}, '*_coordsystem.json');
+            coordFile     = searchparent(subjectFolder{iFold}, '*_coordsystem.json', bidsFolder);
             behFile       = searchparent(fullfile(subjectFolder{iFold}, '..', 'beh'), '*_beh.tsv');
             motionFile    = searchparent(fullfile(subjectFolder{iFold}, '..', 'motion'), '*_motion.tsv');
             physioFile    = searchparent(fullfile(subjectFolder{iFold}, '..', 'physio'), '*_physio.tsv');
@@ -697,8 +697,10 @@ for iSubject = opt.subjects
                         sidecarBase = fullfile(subjectFolder{iFold}, tmpFileName(1:underScores(end)-1));
                         selected_chanfile = bids_get_file(sidecarBase, '_channels.tsv', channelFile);
                         selected_elecfile = bids_get_file(sidecarBase, '_electrodes.tsv', elecFile);
+                        % The electrode axes are needed even when bidscoord skips landmarks and metadata.
+                        coordFiles = bids_get_all_coordsystem_files(sidecarBase, selected_elecfile, coordFile);
                         if strcmpi(opt.bidschanloc, 'on')
-                            [EEG, channelData, elecData] = bids_importchanlocs(EEG, selected_chanfile, selected_elecfile);
+                            [EEG, channelData, elecData] = bids_importchanlocs(EEG, selected_chanfile, selected_elecfile, coordFiles);
                             if isempty(EEG.chanlocs) || ~isfield(EEG.chanlocs, 'theta') || all(cellfun(@isempty, { EEG.chanlocs.theta }))
                                 EEG = bids_chan_lookup(EEG, infoData);
                             end
@@ -736,9 +738,6 @@ for iSubject = opt.subjects
                         % coordsystem file(s)
                         % -------------------
                         if strcmpi(opt.bidscoord, 'on')
-                            % Get all coordsystem files for this subject/session
-                            % Could be single (_coordsystem.json) or multiple (_space-*_coordsystem.json)
-                            coordFiles = bids_get_all_coordsystem_files(eegFileRaw(1:end-8), coordFile);
                             [EEG, bids] = bids_importcoordsystemfile(EEG, coordFiles, 'bids', bids);
                         end
     
@@ -878,9 +877,9 @@ if strcmpi(opt.metadata, 'off')
     end
     studyName = fullfile(opt.outputdir, [opt.studyName '.study']);
     if exist('tasklist','var') && length(tasklist)~=1 && isempty(opt.bidstask)
-        [STUDY, ALLEEG]  = std_editset([], [], 'commands', commands, 'filename', studyName, 'task', 'task-mixed');
+        [STUDY, ALLEEG]  = std_editset([], [], 'commands', commands, 'filename', studyName, 'name', opt.studyName, 'task', 'task-mixed');
     else
-        [STUDY, ALLEEG]  = std_editset([], [], 'commands', commands, 'filename', studyName, 'task', task);
+        [STUDY, ALLEEG]  = std_editset([], [], 'commands', commands, 'filename', studyName, 'name', opt.studyName, 'task', task);
     end
     
 	% track failed datasets
@@ -1044,14 +1043,37 @@ for iFile = 1:numel(alternateFile)
     end
 end
 
-% get all coordsystem files (single or multiple with space entity)
-function coordFiles = bids_get_all_coordsystem_files(baseName, coordFileStruct)
+% get the coordsystem files of a recording and its electrodes file, one per space
+% The nearest folder wins, then the file with the most matching entities.
+function coordFiles = bids_get_all_coordsystem_files(baseName, elecFile, candidates)
 coordFiles = {};
-if ~isempty(coordFileStruct) && isfield(coordFileStruct, 'folder') && isfield(coordFileStruct, 'name')
-    % Return all coordsystem files found (could be single or multiple with space)
-    for i = 1:length(coordFileStruct)
-        coordFiles{end+1} = fullfile(coordFileStruct(i).folder, coordFileStruct(i).name);
+ext = '_coordsystem.json';
+[~, stem] = fileparts(baseName);
+[~, elecStem] = fileparts(elecFile);
+known = [strsplit(stem, '_') strsplit(elecStem, '_')];
+allowAcq = ~any(startsWith(known, 'acq-'));
+spaces = {}; folders = {}; scores = [];
+for iFile = 1:numel(candidates)
+    candidate = candidates(iFile);
+    if candidate.isdir, continue; end
+    entities = strsplit(candidate.name(1:end-length(ext)), '_');
+    isSpace = startsWith(entities, 'space-');
+    space = strjoin(entities(isSpace), '_');
+    entities(isSpace) = [];
+    matched = ismember(entities, known);
+    % An acq label unknown to both files is accepted, but ranks last.
+    if ~all(matched | (allowAcq & startsWith(entities, 'acq-'))), continue; end
+    score = sum(matched) - sum(~matched);
+    iSpace = find(strcmp(spaces, space), 1);
+    if isempty(iSpace)
+        iSpace = numel(spaces) + 1;
+    elseif ~strcmp(folders{iSpace}, candidate.folder) || score <= scores(iSpace)
+        continue;
     end
+    spaces{iSpace} = space;
+    folders{iSpace} = candidate.folder;
+    scores(iSpace) = score;
+    coordFiles{iSpace} = fullfile(candidate.folder, candidate.name);
 end
 
 % format other data types than EEG, MEG, iEEG
