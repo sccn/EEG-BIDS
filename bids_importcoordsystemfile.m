@@ -173,7 +173,7 @@ function factor = checkunit(chaninfo, coordData, field)
         elseif isequal(coordData.(field), chaninfo.unit)
             factor = 1;
         else
-            error('Unit not supported')
+            warning('Unsupported %s "%s". Leaving coordinates unchanged.', field, coordData.(field));
         end
     end
 

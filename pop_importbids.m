@@ -701,8 +701,10 @@ for iSubject = opt.subjects
                         coordIndex = [];
                         if strcmpi(opt.bidschanloc, 'on')
                             [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, selected_chanfile, selected_elecfile, coordFiles, modality);
-                            if ~isempty(coordIndex), EEG.chaninfo.unit = 'mm'; end
-                            if isempty(EEG.chanlocs) || ~isfield(EEG.chanlocs, 'theta') || all(cellfun(@isempty, { EEG.chanlocs.theta }))
+                            if ~isempty(coordIndex)
+                                % Partial positions can lack theta. Keep their measured coordinates.
+                                EEG.chaninfo.unit = 'mm';
+                            elseif isempty(EEG.chanlocs) || ~isfield(EEG.chanlocs, 'theta') || all(cellfun(@isempty, { EEG.chanlocs.theta }))
                                 EEG = bids_chan_lookup(EEG, infoData);
                             end
                         else

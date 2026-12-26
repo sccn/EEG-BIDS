@@ -64,12 +64,14 @@ function test_bids_coordinateunits
     E = readDataset(root, 'bidschanloc', 'off');
     assert(all(abs([E.chanlocs.X] - 30) < 1e-6) && strcmp(E.chaninfo.BIDS.EEGCoordinateUnits, 'cm'));
 
-    % Unspecified landmark units must not prevent importing known electrode units.
-    writeText(sidecar, ['{"AnatomicalLandmarkCoordinates":{"NAS":[9,0,0]},' ...
-                        '"AnatomicalLandmarkCoordinateUnits":"n/a"}']);
-    E = readDataset(root);
-    checkPositions(E, xyz);
-    assert(abs(E.chaninfo.nodatchans(1).X - 9) < 1e-6);
+    % Unknown and unspecified landmark units leave the landmark unchanged.
+    for unit = {'millimeters', 'n/a'}
+        writeText(sidecar, ['{"AnatomicalLandmarkCoordinates":{"NAS":[9,0,0]},' ...
+                            '"AnatomicalLandmarkCoordinateUnits":"%s"}'], unit{1});
+        E = readDataset(root);
+        checkPositions(E, xyz);
+        assert(abs(E.chaninfo.nodatchans(1).X - 9) < 1e-6);
+    end
 
     % Match labels, leave unmatched positions alone, and allow electrodes alone.
     writeText(electrodes, 'name\tx\ty\tz\nC1\t7.7\t-3.2\t1.9\nC0\t7.7\t3.2\t1.9\n');
@@ -94,6 +96,33 @@ function test_bids_coordinateunits
     assert(strcmp(E.chaninfo.BIDS.coordsystems{1}.EEGCoordinateUnits, 'cm'));
     assert(strcmp(E.chaninfo.BIDS.coordsystems{2}.EEGCoordinateUnits, 'mm'));
     assert(strcmp(B.coordsystems{2}.EEGCoordinateUnits, 'm'));
+
+    % XY is in mm even when no electrode has a usable Z or spherical radius.
+    root = tempname(folder);
+    prefix = makeDataset(root, data, true, xyz/10, 'cm');
+    electrodes = [prefix '_electrodes.tsv'];
+    writeText(electrodes, 'name\tx\ty\tz\nC0\t7.7\t3.2\tn/a\nC1\t7.7\t-3.2\tn/a\n');
+    [E, B] = readDataset(root);
+    assert(strcmp(E.chaninfo.unit, 'mm') && strcmp(B.coordsystem.EEGCoordinateUnits, 'cm'));
+    dest = tempname(folder);
+    bids_writeelectrodefile(E, dest, 'export', 'on');
+    coords = jsondecode(fileread([dest '_coordsystem.json']));
+    rows = bids_loadfile([dest '_electrodes.tsv']);
+    assert(strcmp(coords.EEGCoordinateUnits, 'mm') && isequal(cell2mat(rows(2:3, 2:3)), xyz(:,1:2)));
+
+    % A blank Z must not leave that row in cm or reuse its old radius.
+    writeText(electrodes, 'name\tx\ty\tz\nC0\t7.7\t3.2\t1.9\nC1\t7.7\t-3.2\t\n');
+    E = readDataset(root);
+    assert(isequal([[E.chanlocs.X]' [E.chanlocs.Y]'], xyz(:,1:2)));
+    assert(E.chanlocs(1).Z == 19 && isempty(E.chanlocs(2).Z));
+    assert(isempty(E.chanlocs(2).sph_radius) && strcmp(E.chaninfo.BIDS.EEGCoordinateUnits, 'mm'));
+
+    % Neither row has an angle. Channel lookup must not replace the measured axes.
+    writeText(electrodes, 'name\tx\ty\tz\nC0\t\t3.2\t1.9\nC1\t7.7\t\t1.9\n');
+    E = readDataset(root);
+    assert(isempty(E.chanlocs(1).X) && E.chanlocs(1).Y == 32);
+    assert(E.chanlocs(2).X == 77 && isempty(E.chanlocs(2).Y));
+    assert(isequal([E.chanlocs.Z], [19 19]));
 
     % Missing positions stay missing. Discarded rows cannot set the unit.
     root = tempname(folder);

@@ -128,6 +128,7 @@ function [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, cha
             end
         end
         replaced = false(1, numel(chanlocs));
+        hasPosition = false;
         nIgnored = 0;
         for iElec = 2:size(elecData,1)
             if byName
@@ -138,13 +139,23 @@ function [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, cha
                 chanlocs(iChan).labels = elecData{iElec,1};
             end
             xyz = elecData(iElec,2:4);
+            if ~isempty(coordIndex)
+                % Keep the three coordinate lists aligned for convertlocs.
+                for iAxis = 1:3
+                    if isempty(xyz{iAxis})
+                        xyz{iAxis} = NaN;
+                    elseif ischar(xyz{iAxis})
+                        % A blank cell can make bids_loadfile return a text column.
+                        xyz{iAxis} = str2double(xyz{iAxis});
+                    end
+                    xyz{iAxis} = xyz{iAxis} * factor;
+                end
+                hasPosition = hasPosition || any(isfinite([xyz{:}]));
+                replaced(iChan) = true;
+            end
             if isRAS && isnumeric(xyz{1}) && isnumeric(xyz{2})
                 % File axes are right and anterior, EEGLAB uses anterior and left.
                 xyz(1:2) = {xyz{2}, -xyz{1}};
-                replaced(iChan) = true;
-            end
-            if ~isempty(coordIndex) && all(cellfun(@(v) isnumeric(v) && isscalar(v), xyz))
-                xyz = num2cell([xyz{:}] * factor);
                 replaced(iChan) = true;
             end
             [chanlocs(iChan).X, chanlocs(iChan).Y, chanlocs(iChan).Z] = xyz{:};
@@ -159,7 +170,7 @@ function [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, cha
                 [chanlocs(replaced).(field{1})] = updated.(field{1});
             end
         end
-        if ~any(replaced) || ~any(isfinite([chanlocs(replaced).sph_radius]))
+        if ~hasPosition
             coordIndex = [];
         end
         if byName
