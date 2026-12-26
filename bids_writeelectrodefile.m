@@ -61,6 +61,10 @@ if any(strcmp(flagExport, {'auto', 'on'})) && ~isempty(EEG.chanlocs) && isfield(
     % Check if EMG for extended columns
     isEMG = isfield(EEG, 'etc') && isfield(EEG.etc, 'datatype') && strcmpi(EEG.etc.datatype, 'emg');
 
+    % Return EEGLAB's anterior/left axes to the right/anterior frame named in JSON.
+    isRAS = isfield(EEG.chaninfo, 'BIDS') && strcmp(bids_coordsystem_orientation(EEG.chaninfo.BIDS), 'RAS');
+    chanlocs = EEG.chanlocs;
+
     % Determine which columns have actual data
     columnsToWrite = {'name', 'x', 'y'}; % REQUIRED (z is optional)
 
@@ -152,8 +156,12 @@ if any(strcmp(flagExport, {'auto', 'on'})) && ~isempty(EEG.chanlocs) && isfield(
             else
                 fmt = '%2.6f';  % Default
             end
-            values{end+1} = sprintf(fmt, EEG.chanlocs(iChan).X);
-            values{end+1} = sprintf(fmt, EEG.chanlocs(iChan).Y);
+            if isRAS && ~isempty(chanlocs(iChan).Y) && ~isnan(chanlocs(iChan).Y)
+                chanlocs(iChan).X = -EEG.chanlocs(iChan).Y;
+                chanlocs(iChan).Y = EEG.chanlocs(iChan).X;
+            end
+            values{end+1} = sprintf(fmt, chanlocs(iChan).X);
+            values{end+1} = sprintf(fmt, chanlocs(iChan).Y);
         end
 
         % Z (only if column exists)
@@ -302,7 +310,8 @@ if any(strcmp(flagExport, {'auto', 'on'})) && ~isempty(EEG.chanlocs) && isfield(
             end
             if isfield(EEG.chaninfo, 'BIDS') &&isfield(EEG.chaninfo.BIDS, 'EEGCoordinateSystemDescription')
                 coordsystemStruct.EEGCoordinateSystemDescription = EEG.chaninfo.BIDS.EEGCoordinateSystemDescription;
-            else
+            elseif ~isRAS
+                % An EEGLAB description would override the RAS frame on reimport.
                 coordsystemStruct.EEGCoordinateSystemDescription = 'EEGLAB';
             end
         end

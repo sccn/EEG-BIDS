@@ -8,7 +8,7 @@
 %   bidsfolder - a loaded epoched EEG dataset structure.
 %     options are 'bidsevent', 'bidschanloc' of be turned 'on' (default) or 'off'
 %                 'outputdir' default is bidsfolder/derivatives/eeglab
-%                 'studyName' default is eeg
+%                 'studyName' default is the BIDS folder name
 %
 % Optional inputs:
 %  'studyName'   - [string] name of the STUDY
@@ -694,15 +694,13 @@ for iSubject = opt.subjects
                         
                         % channel location data
                         % ---------------------
+                        % Electrode axes and units are needed even when bidscoord skips landmarks and metadata.
+                        coordFiles = bids_get_all_coordsystem_files(eegFileRaw(1:end-8), coordFile);
                         selected_chanfile = bids_get_file(eegFileRaw(1:end-8), '_channels.tsv', channelFile);
                         selected_elecfile = bids_get_file(eegFileRaw(1:end-8), '_electrodes.tsv', elecFile);
-                        coordFiles = bids_get_all_coordsystem_files(eegFileRaw(1:end-8), coordFile);
                         coordIndex = [];
                         if strcmpi(opt.bidschanloc, 'on')
-                            % Electrode units apply even when landmark import is off.
-                            eegCoords = {};
-                            if strcmpi(modality, 'eeg'), eegCoords = coordFiles; end
-                            [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, selected_chanfile, selected_elecfile, eegCoords);
+                            [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, selected_chanfile, selected_elecfile, coordFiles, modality);
                             if ~isempty(coordIndex), EEG.chaninfo.unit = 'mm'; end
                             if isempty(EEG.chanlocs) || ~isfield(EEG.chanlocs, 'theta') || all(cellfun(@isempty, { EEG.chanlocs.theta }))
                                 EEG = bids_chan_lookup(EEG, infoData);
@@ -888,9 +886,9 @@ if strcmpi(opt.metadata, 'off')
     end
     studyName = fullfile(opt.outputdir, [opt.studyName '.study']);
     if exist('tasklist','var') && length(tasklist)~=1 && isempty(opt.bidstask)
-        [STUDY, ALLEEG]  = std_editset([], [], 'commands', commands, 'filename', studyName, 'task', 'task-mixed');
+        [STUDY, ALLEEG]  = std_editset([], [], 'commands', commands, 'filename', studyName, 'name', opt.studyName, 'task', 'task-mixed');
     else
-        [STUDY, ALLEEG]  = std_editset([], [], 'commands', commands, 'filename', studyName, 'task', task);
+        [STUDY, ALLEEG]  = std_editset([], [], 'commands', commands, 'filename', studyName, 'name', opt.studyName, 'task', task);
     end
     
 	% track failed datasets

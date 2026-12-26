@@ -32,6 +32,21 @@ function test_bids_coordinateunits
             checkPositions(readDataset(copy), xyz);
         end
     end
+    % CapTrak axes and cm must both be converted exactly once.
+    root = tempname(folder);
+    cap = [-xyz(:,2) xyz(:,1) xyz(:,3)];
+    prefix = makeDataset(root, data, true, cap/10, 'cm');
+    sidecar = [prefix '_coordsystem.json'];
+    writeText(sidecar, '{"EEGCoordinateSystem":"CapTrak","EEGCoordinateUnits":"cm"}');
+    E = readDataset(root);
+    checkPositions(E, xyz);
+    [other, ~, ~, index] = bids_importchanlocs(E, '', [prefix '_electrodes.tsv'], {sidecar}, 'ieeg');
+    assert(isempty(index) && max(abs([other.chanlocs.X] - 7.7)) < 1e-6);
+    bids_writeelectrodefile(E, prefix, 'export', 'on');
+    rows = bids_loadfile([prefix '_electrodes.tsv']);
+    assert(isequal(cell2mat(rows(2:3, 2:4)), cap));
+    checkPositions(readDataset(root), xyz);
+
     % An inherited unit applies even when landmark import is disabled.
     root = tempname(folder);
     prefix = makeDataset(root, data, true, xyz/10, 'cm');
