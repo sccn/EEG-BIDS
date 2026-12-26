@@ -73,20 +73,25 @@ function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, el
         end
     end
 
-    % electrodes.tsv: BIDS does not require it to list the same channels in the
-    % same order as channels.tsv (iEEG files often leave out contacts without
-    % coordinates). When the names line up row by row, rows are used by position
-    % as before (including extra rows, such as an EGI reference). Otherwise they
-    % are matched to channels by name: assigning them by position relabelled the
-    % data rows, e.g. 27 of 30 contacts of sub-02 on OpenNeuro ds004696.
+    % Match electrodes to channels.tsv, or to the recording when it is absent.
+    % Assigning a reordered list or subset by position relabelled the data rows
+    % (e.g. 27 of 30 contacts of sub-02 on OpenNeuro ds004696).
     if size(elecData,1) > 1
         colCoordSys = find(strcmpi(elecData(1,:), 'coordinate_system'), 1); % EMG
         elecNames = cellfun(@local_str, elecData(2:end,1), 'UniformOutput', false);
         byName = false;
-        if size(channelData,1) > 1 && ~isempty(chanlocs)
+        if ~isempty(chanlocs) && isfield(chanlocs, 'labels')
             chanNames = cellfun(@local_str, {chanlocs.labels}, 'UniformOutput', false);
             nCommon = min(numel(chanNames), numel(elecNames));
-            byName = ~isequal(lower(chanNames(1:nCommon)), lower(elecNames(1:nCommon)'));
+            egiRef = numel(elecNames) == numel(chanNames)+1 && strcmpi(elecNames{end}, 'cz');
+            if size(channelData,1) < 2 && ~egiRef
+                % Compare the entire electrode list to catch extra rows. Even a
+                % case difference needs name matching to keep the recording label.
+                byName = ~isequal(chanNames(1:nCommon), elecNames');
+            else
+                % Keep positional extra rows for channels.tsv and the EGI reference.
+                byName = ~isequal(lower(chanNames(1:nCommon)), lower(elecNames(1:nCommon)'));
+            end
             if byName && ~any(ismember(lower(elecNames), lower(chanNames)))
                 % no name in common (e.g. "EEG Fp1" vs "Fp1"): names cannot be
                 % matched, so keep the positional assignment
@@ -111,7 +116,7 @@ function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, el
             end
         end
         if byName
-            fprintf('Electrode positions matched to channels by name (the electrodes file lists another order or subset)\n');
+            fprintf('Electrode positions matched to channels by name (the electrodes file lists another order, a subset or extra electrodes)\n');
             if nIgnored > 0
                 fprintf('%d electrode(s) in the electrodes file match no channel and were ignored\n', nIgnored);
             end
