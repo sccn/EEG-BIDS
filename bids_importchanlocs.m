@@ -87,6 +87,7 @@ function [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, cha
     % (e.g. 27 of 30 contacts of sub-02 on OpenNeuro ds004696).
     if size(elecData,1) > 1
         isRAS = false;
+        factor = 1;
         if ~isempty(coordFiles)
             % Read the frame without importing landmarks or head points (bidscoord off).
             if ischar(coordFiles), coordFiles = {coordFiles}; end
@@ -139,7 +140,7 @@ function [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, cha
                 chanlocs(iChan).labels = elecData{iElec,1};
             end
             xyz = elecData(iElec,2:4);
-            if ~isempty(coordIndex)
+            if isRAS || ~isempty(coordIndex)
                 % Keep the three coordinate lists aligned for convertlocs.
                 for iAxis = 1:3
                     if isempty(xyz{iAxis})
@@ -150,12 +151,11 @@ function [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, cha
                     end
                     xyz{iAxis} = xyz{iAxis} * factor;
                 end
+                if isRAS
+                    % File axes are right and anterior, EEGLAB uses anterior and left.
+                    xyz(1:2) = {xyz{2}, -xyz{1}};
+                end
                 hasPosition = hasPosition || any(isfinite([xyz{:}]));
-                replaced(iChan) = true;
-            end
-            if isRAS && isnumeric(xyz{1}) && isnumeric(xyz{2})
-                % File axes are right and anterior, EEGLAB uses anterior and left.
-                xyz(1:2) = {xyz{2}, -xyz{1}};
                 replaced(iChan) = true;
             end
             [chanlocs(iChan).X, chanlocs(iChan).Y, chanlocs(iChan).Z] = xyz{:};

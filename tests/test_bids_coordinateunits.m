@@ -47,6 +47,22 @@ function test_bids_coordinateunits
     assert(isequal(cell2mat(rows(2:3, 2:4)), cap));
     checkPositions(readDataset(root), xyz);
 
+    % Without a known scale, CapTrak still needs aligned rows for the axis swap.
+    % With only two electrodes, a single Z would expand to both rows.
+    root = tempname(folder);
+    prefix = makeDataset(root, sample.data(1:3, 1:100), false, [cap/10; 2 5 3], 'n/a');
+    writeText([prefix '_coordsystem.json'], '{"EEGCoordinateSystem":"CapTrak"}');
+    writeText([prefix '_electrodes.tsv'], 'name\tx\ty\tz\nC0\t-3.2\t7.7\t1.9\nC1\t3.2\t7.7\t\nC2\t2\t5\t3\n');
+    E = readDataset(root);
+    assert(isequal([E.chanlocs.X], [7.7 7.7 5]) && isequal([E.chanlocs.Y], [3.2 -3.2 -2]));
+    assert(isequal({E.chanlocs.Z}, {1.9 [] 3}) && isempty(E.chanlocs(2).sph_radius));
+    assert(~isfield(E.chaninfo, 'unit') || isempty(E.chaninfo.unit));
+    writeText([prefix '_coordsystem.json'], '{"EEGCoordinateSystem":"CapTrak","EEGCoordinateUnits":"n/a"}');
+    writeText([prefix '_electrodes.tsv'], 'name\tx\ty\tz\nC0\t-3.2\t7.7\t\nC1\t3.2\t7.7\t\nC2\t2\t5\t\n');
+    E = readDataset(root);
+    assert(isequal([E.chanlocs.X], [7.7 7.7 5]) && isequal([E.chanlocs.Y], [3.2 -3.2 -2]));
+    assert(all(cellfun(@isempty, {E.chanlocs.Z})));
+
     % An inherited unit applies even when landmark import is disabled.
     root = tempname(folder);
     prefix = makeDataset(root, data, true, xyz/10, 'cm');
@@ -178,8 +194,9 @@ function prefix = makeDataset(root, data, existing, raw, unit)
     prefix = fullfile(folder, 'sub-01');
     writeText(fullfile(root, 'dataset_description.json'), '{"Name":"test","BIDSVersion":"1.9.0"}');
     writeText([prefix '_task-rest_eeg.json'], '{"TaskName":"rest","SamplingFrequency":100}');
-    writeText([prefix '_task-rest_channels.tsv'], 'name\ttype\tunits\nC0\tEEG\tuV\nC1\tEEG\tuV\n');
-    writeText([prefix '_electrodes.tsv'], 'name\tx\ty\tz\nC0\t%g\t%g\t%g\nC1\t%g\t%g\t%g\n', raw');
+    ids = 0:size(data,1)-1;
+    writeText([prefix '_task-rest_channels.tsv'], 'name\ttype\tunits\n%s', sprintf('C%d\tEEG\tuV\n', ids));
+    writeText([prefix '_electrodes.tsv'], 'name\tx\ty\tz\n%s', sprintf('C%d\t%g\t%g\t%g\n', [ids; raw']));
     writeText([prefix '_coordsystem.json'], '{"EEGCoordinateSystem":"EEGLAB","EEGCoordinateUnits":"%s"}', unit);
     A = eeg_emptyset;
     A.data = data;
@@ -187,7 +204,7 @@ function prefix = makeDataset(root, data, existing, raw, unit)
     A.srate = 100;
     A.trials = 1;
     A.xmax = (A.pnts-1)/A.srate;
-    A.chanlocs = struct('labels', {'C0' 'C1'});
+    A.chanlocs = struct('labels', arrayfun(@(id) sprintf('C%d', id), ids, 'UniformOutput', false));
     if existing
         A.chanlocs = convertlocs(struct('labels', {'C0' 'C1'}, 'X', 30, 'Y', {40 -40}, 'Z', 0), 'cart2all');
     end
