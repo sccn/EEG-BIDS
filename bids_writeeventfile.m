@@ -65,7 +65,7 @@ function bids_writeeventfile(EEG, fileOut, varargin)
 opt = finputcheck(varargin, {
     'stimuli'    'cell'    {}    {};
     'eInfo'      'cell'    {}    {};
-    'omitsample' 'string'  {'on' 'off'}    {'off'};
+    'omitsample' 'string'  {'on' 'off'}    'off';
     'eInfoDesc'  'struct'  {}    struct([]);
     'renametype' 'cell'   {}    {};
     'trialtype'  'cell'   {}    {};
