@@ -92,13 +92,15 @@ for iCoord = 1:length(coordfile)
                 frame.EEGCoordinateSystemDescription = coordData.AnatomicalLandmarkCoordinateSystemDescription;
             end
         end
-        isRAS = strcmp(bids_coordsystem_orientation(frame), 'RAS');
+        % With a nonstandard nose direction, eeg_checkset rotates sensors and landmarks together.
+        rotateLandmarks = (~isfield(EEG.chaninfo, 'nosedir') || strcmpi(EEG.chaninfo.nosedir, '+X')) ...
+            && strcmp(bids_coordsystem_orientation(frame), 'RAS');
         fieldNames = fieldnames(coordData.AnatomicalLandmarkCoordinates);
         for iField = 1:length(fieldNames)
             EEG.chaninfo.nodatchans(end+1).labels = fieldNames{iField};
             EEG.chaninfo.nodatchans(end).type   = 'FID';
             xyz = coordData.AnatomicalLandmarkCoordinates.(fieldNames{iField});
-            if isRAS
+            if rotateLandmarks
                 xyz(1:2) = [xyz(2) -xyz(1)];
             end
             EEG.chaninfo.nodatchans(end).X = xyz(1)*factor;

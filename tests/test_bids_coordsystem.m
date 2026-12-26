@@ -17,8 +17,8 @@ function test_bids_coordsystem()
   ctf = struct('EEGCoordinateSystem', 'CTF', 'EEGCoordinateUnits', 'mm');
 
   sample = fullfile(fileparts(which('eeglab')), 'sample_data');
-  EEG = pop_loadset('filename', 'eeglab_data.set', 'filepath', sample);
-  EEG = pop_select(EEG, 'channel', [1 2], 'point', [1 256]);
+  recording = pop_loadset('filename', 'eeglab_data.set', 'filepath', sample);
+  EEG = pop_select(recording, 'channel', [1 2], 'point', [1 256]);
   EEG.chanlocs = struct('labels', {'C0' 'C1'});
   EEG = eeg_checkset(EEG);
 
@@ -30,7 +30,8 @@ function test_bids_coordsystem()
     'landmark frames', @landmarks; ...
     'CapTrak and CTF round trips', @roundTrip; ...
     'missing position', @missing; ...
-    'matching space', @spaces ...
+    'matching space', @spaces; ...
+    'Neuromag landmarks before eeg_checkset', @neuromag ...
   };
   failures = 0;
   for k = 1:size(cases, 1)
@@ -108,6 +109,27 @@ function test_bids_coordsystem()
         checkXYZ(fid(idx), [0 80 0; 100 0 0]);
       end
     end
+  end
+
+  function neuromag()
+    % pop_fileio reads the landmarks while Neuromag sensors still face +Y.
+    data = pop_select(recording, 'channel', 1:3, 'point', [1 256]);
+    data.chanlocs = struct('labels', {'M1' 'M2' 'M3'}, ...
+      'X', {0 -80 80}, 'Y', {100 0 0}, 'Z', {0 0 0});
+    data.chanlocs = convertlocs(data.chanlocs, 'cart2all');
+    data.chaninfo.nosedir = '+Y';
+    data.chaninfo.unit = 'mm';
+    frame.AnatomicalLandmarkCoordinateSystem = 'ElektaNeuromag';
+    frame.AnatomicalLandmarkCoordinateUnits = 'mm';
+    frame.AnatomicalLandmarkCoordinates = struct('NAS', [0 100 0], 'LPA', [-80 0 0], 'RPA', [80 0 0]);
+    writeFile(coord, jsonencode(frame));
+    out = bids_importcoordsystemfile(data, coord);
+    out = eeg_checkset(out);
+    assert(strcmp(out.chaninfo.nosedir, '+X'));
+    checkXYZ(out.chanlocs, [100 0 0; 0 80 0; 0 -80 0]);
+    fid = out.chaninfo.nodatchans;
+    [~, idx] = ismember({'NAS', 'LPA', 'RPA'}, {fid.labels});
+    checkXYZ(fid(idx), xyz(out.chanlocs));
   end
 
   function roundTrip()
