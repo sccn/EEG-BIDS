@@ -1020,7 +1020,10 @@ end
 
 [~, stem] = fileparts(baseName);
 recording = strsplit(stem, '_');
-allowSpace = strcmp(ext, '_electrodes.tsv') && ~any(startsWith(recording, 'space-'));
+% The electrodes file can specify its own space and digitization (acq).
+isElectrodes = strcmp(ext, '_electrodes.tsv');
+allowSpace = isElectrodes && ~any(startsWith(recording, 'space-'));
+allowAcq = isElectrodes && ~any(startsWith(recording, 'acq-'));
 best = -1;
 for iFile = 1:numel(alternateFile)
     candidate = alternateFile(iFile);
@@ -1030,6 +1033,9 @@ for iFile = 1:numel(alternateFile)
     entities = strsplit(candidate.name(1:end-length(ext)), '_');
     if allowSpace
         entities(startsWith(entities, 'space-')) = [];
+    end
+    if allowAcq
+        entities(startsWith(entities, 'acq-')) = [];
     end
     if numel(entities) > best && all(ismember(entities, recording))
         best = numel(entities);

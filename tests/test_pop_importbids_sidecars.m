@@ -58,11 +58,16 @@ function test_pop_importbids_sidecars
     assert(strcmp(data.chaninfo{2,4}, 'good'));
 
     delete([alpha '_electrodes.tsv']);
-    movefile([shared '_electrodes.tsv'], fullfile(eegDir, 'sub-01_space-CapTrak_electrodes.tsv'));
-    [events, data] = readEvents(root, 'bidschanloc', 'off');
-    checkEvent(events, 'SHARED', 129);
-    assert(data.elecinfo{2,2} == 11);
-    disp('test_pop_importbids_sidecars: 11 imports passed');
+    electrodes = [shared '_electrodes.tsv'];
+    for label = ["space-CapTrak" "acq-polhemus"]
+        target = fullfile(eegDir, "sub-01_" + label + "_electrodes.tsv");
+        movefile(electrodes, target);
+        electrodes = target;
+        [events, data] = readEvents(root, 'bidschanloc', 'off');
+        checkEvent(events, 'SHARED', 129);
+        assert(~isempty(data.elecinfo) && data.elecinfo{2,2} == 11, 'Missing coordinates for %s', label);
+    end
+    disp('test_pop_importbids_sidecars: 12 imports passed');
 end
 
 function writeEvent(stem, onset, type)
