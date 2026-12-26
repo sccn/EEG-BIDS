@@ -8,7 +8,7 @@
 %   bidsfolder - a loaded epoched EEG dataset structure.
 %     options are 'bidsevent', 'bidschanloc' of be turned 'on' (default) or 'off'
 %                 'outputdir' default is bidsfolder/derivatives/eeglab
-%                 'studyName' default is eeg
+%                 'studyName' default is the BIDS folder name
 %
 % Optional inputs:
 %  'studyName'   - [string] name of the STUDY
@@ -877,9 +877,9 @@ if strcmpi(opt.metadata, 'off')
     end
     studyName = fullfile(opt.outputdir, [opt.studyName '.study']);
     if exist('tasklist','var') && length(tasklist)~=1 && isempty(opt.bidstask)
-        [STUDY, ALLEEG]  = std_editset([], [], 'commands', commands, 'filename', studyName, 'task', 'task-mixed');
+        [STUDY, ALLEEG]  = std_editset([], [], 'commands', commands, 'filename', studyName, 'name', opt.studyName, 'task', 'task-mixed');
     else
-        [STUDY, ALLEEG]  = std_editset([], [], 'commands', commands, 'filename', studyName, 'task', task);
+        [STUDY, ALLEEG]  = std_editset([], [], 'commands', commands, 'filename', studyName, 'name', opt.studyName, 'task', task);
     end
     
 	% track failed datasets
