@@ -39,11 +39,38 @@ function test_bids_importjson
     checkImport(file, '_eeg.json', inherited, '');
     checkImport(events, '_events.json', struct([]), '');
 
-    % A missing relative file can inherit from above the current folder.
+    % A missing relative file inherits from its own folder and from above.
     cd(fullfile(ds, 'sub-01'));
     missing = fullfile('eeg', 'sub-01_task-rest_run-2_eeg.json');
-    checkImport(missing, '_eeg.json', struct('PowerLineFrequency', 50), '');
-    disp('test_bids_importjson: 8 cases passed');
+    checkImport(missing, '_eeg.json', inherited, '');
+
+    % A recording without its own sidecar inherits from its folder.
+    ds = fullfile(folder, 'shared');
+    eegFolder = fullfile(ds, 'sub-01', 'eeg');
+    mkdir(eegFolder);
+    marker = fullfile(ds, 'dataset_description.json');
+    writeFile(marker, '{}');
+    shared = fullfile(eegFolder, 'sub-01_task-rest_eeg.json');
+    writeFile(shared, '{"Manufacturer":"A","EEGReference":"refA"}');
+    recording = fullfile(eegFolder, 'sub-01_task-rest_desc-final_eeg.json');
+    expected = struct('Manufacturer', 'A', 'EEGReference', 'refA');
+    checkImport(recording, '_eeg.json', expected, '');
+
+    % A run-1 sidecar applies to neither an unspecified run nor run-10.
+    writeFile(fullfile(eegFolder, 'sub-01_task-rest_run-1_eeg.json'), '{"X":1}');
+    checkImport(recording, '_eeg.json', expected, '');
+    checkImport(fullfile(eegFolder, 'sub-01_task-rest_run-10_eeg.json'), '_eeg.json', expected, '');
+
+    % The more specific sidecar wins, including when requested directly.
+    writeFile(fullfile(eegFolder, 'sub-01_eeg.json'), '{"Manufacturer":"G","InstitutionName":"lab"}');
+    expected.InstitutionName = 'lab';
+    checkImport(recording, '_eeg.json', expected, '');
+    checkImport(shared, '_eeg.json', expected, '');
+
+    % A missing dataset root stops the climb but permits local inheritance.
+    delete(marker);
+    checkImport(recording, '_eeg.json', expected, noRoot);
+    disp('test_bids_importjson: 14 cases passed');
 end
 
 function checkImport(file, ext, expected, warningId)
