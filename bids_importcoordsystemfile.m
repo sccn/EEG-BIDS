@@ -84,13 +84,26 @@ for iCoord = 1:length(coordfile)
     % Import anatomical landmarks (only for first coordsystem to avoid duplicates)
     if iCoord == 1 && isfield(coordData, 'AnatomicalLandmarkCoordinates') && ~isempty(coordData.AnatomicalLandmarkCoordinates)
         factor = checkunit(EEG.chaninfo, coordData, 'AnatomicalLandmarkCoordinateUnits');
+        frame = coordData;
+        if isfield(coordData, 'AnatomicalLandmarkCoordinateSystem')
+            frame = struct();
+            frame.EEGCoordinateSystem = coordData.AnatomicalLandmarkCoordinateSystem;
+            if isfield(coordData, 'AnatomicalLandmarkCoordinateSystemDescription')
+                frame.EEGCoordinateSystemDescription = coordData.AnatomicalLandmarkCoordinateSystemDescription;
+            end
+        end
+        isRAS = strcmp(bids_coordsystem_orientation(frame), 'RAS');
         fieldNames = fieldnames(coordData.AnatomicalLandmarkCoordinates);
         for iField = 1:length(fieldNames)
             EEG.chaninfo.nodatchans(end+1).labels = fieldNames{iField};
             EEG.chaninfo.nodatchans(end).type   = 'FID';
-            EEG.chaninfo.nodatchans(end).X = coordData.AnatomicalLandmarkCoordinates.(fieldNames{iField})(1)*factor;
-            EEG.chaninfo.nodatchans(end).Y = coordData.AnatomicalLandmarkCoordinates.(fieldNames{iField})(2)*factor;
-            EEG.chaninfo.nodatchans(end).Z = coordData.AnatomicalLandmarkCoordinates.(fieldNames{iField})(3)*factor;
+            xyz = coordData.AnatomicalLandmarkCoordinates.(fieldNames{iField});
+            if isRAS
+                xyz(1:2) = [xyz(2) -xyz(1)];
+            end
+            EEG.chaninfo.nodatchans(end).X = xyz(1)*factor;
+            EEG.chaninfo.nodatchans(end).Y = xyz(2)*factor;
+            EEG.chaninfo.nodatchans(end).Z = xyz(3)*factor;
         end
         EEG.chaninfo.nodatchans = convertlocs(EEG.chaninfo.nodatchans);
     end

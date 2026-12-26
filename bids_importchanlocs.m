@@ -1,6 +1,6 @@
-% eeg_importchanlocs - import channel info from channels.tsv and electrodes.tsv%
+% bids_importchanlocs - import channel info from channels.tsv and electrodes.tsv
 % Usage:
-%    [EEG, channelData, elecData] = eeg_importchanlocs(EEG, channelFile, elecFile)
+%    [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, elecFile, coordFiles)
 %
 % Inputs:
 %  'EEG'         - [struct] the EEG structure
@@ -12,6 +12,9 @@
 %                  e.g.
 %                  ~/BIDS_EXPORT/sub-01/ses-01/eeg/sub-01_ses-01_task-GoNogo_electrodes.tsv
 %
+%  'coordFiles'  - [optional cell array] paths to coordsystem.json files.
+%                  Without a frame, electrode coordinates are used as given.
+%
 % Outputs:
 %
 %   EEG         - [struct] the EEG structure with channel info imported
@@ -22,7 +25,8 @@
 %
 % Authors: Dung Truong, Arnaud Delorme, 2022
 
-function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, elecFile)
+function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, elecFile, coordFiles)
+    if nargin < 4, coordFiles = {}; end
     channelData = bids_loadfile(channelFile, '');
     elecData    = bids_loadfile(elecFile, '');
     if isfield(EEG, 'chanlocs')
@@ -80,6 +84,16 @@ function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, el
     % are matched to channels by name: assigning them by position relabelled the
     % data rows, e.g. 27 of 30 contacts of sub-02 on OpenNeuro ds004696.
     if size(elecData,1) > 1
+        isRAS = false;
+        if ~isempty(coordFiles)
+            tmp = bids_importcoordsystemfile(struct('chaninfo', struct()), coordFiles);
+            if isfield(tmp.chaninfo, 'BIDS')
+                [~, filename] = fileparts(elecFile);
+                space = regexp(filename, '(?:^|_)space-([a-zA-Z0-9]+)_', 'tokens', 'once');
+                if isempty(space), space = {''}; end
+                isRAS = strcmp(bids_coordsystem_orientation(tmp.chaninfo.BIDS, space{1}), 'RAS');
+            end
+        end
         colCoordSys = find(strcmpi(elecData(1,:), 'coordinate_system'), 1); % EMG
         elecNames = cellfun(@local_str, elecData(2:end,1), 'UniformOutput', false);
         byName = false;
@@ -103,8 +117,22 @@ function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, el
                 iChan = iElec - 1;
                 chanlocs(iChan).labels = elecData{iElec,1};
             end
-            chanlocs(iChan).X = elecData{iElec,2};
-            chanlocs(iChan).Y = elecData{iElec,3};
+            x = elecData{iElec,2};
+            y = elecData{iElec,3};
+            if isRAS && isnumeric(x) && isnumeric(y)
+                % File axes are right and anterior, EEGLAB uses anterior and left.
+                chanlocs(iChan).X = y;
+                chanlocs(iChan).Y = -x;
+                % Let eeg_checkchanlocs rebuild angles from the new position.
+                chanlocs(iChan).theta = [];
+                chanlocs(iChan).radius = [];
+                chanlocs(iChan).sph_theta = [];
+                chanlocs(iChan).sph_phi = [];
+                chanlocs(iChan).sph_radius = [];
+            else
+                chanlocs(iChan).X = x;
+                chanlocs(iChan).Y = y;
+            end
             chanlocs(iChan).Z = elecData{iElec,4};
             if ~isempty(colCoordSys) && ~isempty(elecData{iElec,colCoordSys}) && ~strcmpi(elecData{iElec,colCoordSys}, 'n/a')
                 chanlocs(iChan).coordinate_system = elecData{iElec,colCoordSys};

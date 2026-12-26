@@ -694,10 +694,12 @@ for iSubject = opt.subjects
                         
                         % channel location data
                         % ---------------------
+                        % The electrode axes are needed even when bidscoord skips landmarks and metadata.
+                        coordFiles = bids_get_all_coordsystem_files(eegFileRaw(1:end-8), coordFile);
                         selected_chanfile = bids_get_file(eegFileRaw(1:end-8), '_channels.tsv', channelFile);
                         selected_elecfile = bids_get_file(eegFileRaw(1:end-8), '_electrodes.tsv', elecFile);
                         if strcmpi(opt.bidschanloc, 'on')
-                            [EEG, channelData, elecData] = bids_importchanlocs(EEG, selected_chanfile, selected_elecfile);
+                            [EEG, channelData, elecData] = bids_importchanlocs(EEG, selected_chanfile, selected_elecfile, coordFiles);
                             if isempty(EEG.chanlocs) || ~isfield(EEG.chanlocs, 'theta') || all(cellfun(@isempty, { EEG.chanlocs.theta }))
                                 EEG = bids_chan_lookup(EEG, infoData);
                             end
@@ -735,9 +737,6 @@ for iSubject = opt.subjects
                         % coordsystem file(s)
                         % -------------------
                         if strcmpi(opt.bidscoord, 'on')
-                            % Get all coordsystem files for this subject/session
-                            % Could be single (_coordsystem.json) or multiple (_space-*_coordsystem.json)
-                            coordFiles = bids_get_all_coordsystem_files(eegFileRaw(1:end-8), coordFile);
                             [EEG, bids] = bids_importcoordsystemfile(EEG, coordFiles, 'bids', bids);
                         end
     
