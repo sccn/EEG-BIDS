@@ -47,16 +47,20 @@ function test_pop_importbids_sidecars
     writelines('{"trial_type":{"Description":"ALPHA"}}', [alpha '_events.json']);
     writelines(sprintf('name\tx\ty\tz\nFPz\t11\t0\t0'), [shared '_electrodes.tsv']);
     writelines(sprintf('name\tx\ty\tz\nFPz\t41\t0\t0'), [alpha '_electrodes.tsv']);
-    writelines(sprintf('name\ttype\tunits\tstatus\nFPz\tEEG\tuV\tgood'), [shared '_channels.tsv']);
-    writelines(sprintf('name\ttype\tunits\tstatus\nFPz\tEEG\tuV\tbad'), [alpha '_channels.tsv']);
-    [~, data] = readEvents(root, 'bidschanloc', 'off');
+    header = sprintf('name\ttype\tunits\tstatus');
+    labels = string({EEG.chanlocs.labels});
+    writelines([header compose("%s\tEEG\tuV\tgood", labels)], [shared '_channels.tsv']);
+    writelines([header compose("%s\tEEG\tuV\tbad", labels)], [alpha '_channels.tsv']);
+    [events, data] = readEvents(root, 'bidschanloc', 'off');
+    checkEvent(events, 'SHARED', 129);
     assert(strcmp(data.eventdesc.trial_type.Description, 'SHARED'));
     assert(data.elecinfo{2,2} == 11);
     assert(strcmp(data.chaninfo{2,4}, 'good'));
 
     delete([alpha '_electrodes.tsv']);
     movefile([shared '_electrodes.tsv'], fullfile(eegDir, 'sub-01_space-CapTrak_electrodes.tsv'));
-    [~, data] = readEvents(root, 'bidschanloc', 'off');
+    [events, data] = readEvents(root, 'bidschanloc', 'off');
+    checkEvent(events, 'SHARED', 129);
     assert(data.elecinfo{2,2} == 11);
     disp('test_pop_importbids_sidecars: 11 imports passed');
 end

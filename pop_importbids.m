@@ -387,10 +387,10 @@ for iSubject = opt.subjects
             if isempty(infoFile)
                 infoFile  = searchparent(subjectFolder{iFold}, '*_emg.json');
             end
-            channelFile   = searchparent(subjectFolder{iFold}, '*_channels.tsv');
-            elecFile      = searchparent(subjectFolder{iFold}, '*_electrodes.tsv');
-            eventFile     = searchparent(subjectFolder{iFold}, '*_events.tsv');
-            eventDescFile = searchparent(subjectFolder{iFold}, '*_events.json');
+            channelFile   = searchparent(subjectFolder{iFold}, '*_channels.tsv', bidsFolder);
+            elecFile      = searchparent(subjectFolder{iFold}, '*_electrodes.tsv', bidsFolder);
+            eventFile     = searchparent(subjectFolder{iFold}, '*_events.tsv', bidsFolder);
+            eventDescFile = searchparent(subjectFolder{iFold}, '*_events.json', bidsFolder);
             coordFile     = searchparent(subjectFolder{iFold}, '*_coordsystem.json');
             behFile       = searchparent(fullfile(subjectFolder{iFold}, '..', 'beh'), '*_beh.tsv');
             motionFile    = searchparent(fullfile(subjectFolder{iFold}, '..', 'motion'), '*_motion.tsv');
@@ -694,8 +694,9 @@ for iSubject = opt.subjects
                         
                         % channel location data
                         % ---------------------
-                        selected_chanfile = bids_get_file(eegFileRaw(1:end-8), '_channels.tsv', channelFile);
-                        selected_elecfile = bids_get_file(eegFileRaw(1:end-8), '_electrodes.tsv', elecFile);
+                        sidecarBase = fullfile(subjectFolder{iFold}, tmpFileName(1:underScores(end)-1));
+                        selected_chanfile = bids_get_file(sidecarBase, '_channels.tsv', channelFile);
+                        selected_elecfile = bids_get_file(sidecarBase, '_electrodes.tsv', elecFile);
                         if strcmpi(opt.bidschanloc, 'on')
                             [EEG, channelData, elecData] = bids_importchanlocs(EEG, selected_chanfile, selected_elecfile);
                             if isempty(EEG.chanlocs) || ~isfield(EEG.chanlocs, 'theta') || all(cellfun(@isempty, { EEG.chanlocs.theta }))
@@ -721,8 +722,8 @@ for iSubject = opt.subjects
                         % event data
                         % ----------
                         if strcmpi(opt.bidsevent, 'on')
-                            eventfile              = bids_get_file(eegFileRaw(1:end-8), '_events.tsv', eventFile);
-                            selected_eventdescfile = bids_get_file(eegFileRaw(1:end-8), '_events.json', eventDescFile);
+                            eventfile              = bids_get_file(sidecarBase, '_events.tsv', eventFile);
+                            selected_eventdescfile = bids_get_file(sidecarBase, '_events.json', eventDescFile);
                     
 			                if ~isempty(eventfile)
 				                [EEG, bids, eventData, eventDesc] = bids_importeventfile(EEG, eventfile, 'bids', bids, 'eventDescFile', selected_eventdescfile, 'eventtype', opt.eventtype); 
@@ -915,19 +916,17 @@ end
 
 % search parent folders (outward search) for the file of given fileName
 % ---------------------
-function outFile = searchparent(folder, fileName)
-% search nestedly outward
-% only get exact match and filter out hidden file
-outFile = '';
-parent = folder;
-count = 4;
-while ~any(arrayfun(@(x) strcmp(lower(x.name),'dataset_description.json'), dir(parent))) && isempty(outFile) && count > 0 % dataset_description indicates root BIDS folder
-    outFile = filterHiddenFile(folder, dir(fullfile(parent, fileName)));
-    parent = fileparts(parent);
-    count = count-1;
-end
-if isempty(outFile)
-    outFile = filterHiddenFile(parent, dir(fullfile(parent, fileName)));
+function outFile = searchparent(folder, fileName, root)
+% With a root, keep all levels nearest first for per-recording selection.
+outFile = filterHiddenFile(folder, dir(fullfile(folder, fileName)));
+for depth = 1:4
+    if nargin < 3 && ~isempty(outFile), break; end
+    if (nargin == 3 && strcmp(folder, root)) || any(strcmpi({dir(folder).name}, 'dataset_description.json'))
+        break;
+    end
+    folder = fileparts(folder);
+    files = filterHiddenFile(folder, dir(fullfile(folder, fileName)));
+    outFile = [outFile(:); files(:)];
 end
 
 function fileList = filterHiddenFile(folder, fileList)
@@ -1016,12 +1015,26 @@ function filestr = bids_get_file(baseName, ext, alternateFile)
 filestr = '';
 if exist([ baseName ext ], 'file')
     filestr = [ baseName ext ];
-else
-    if ~isempty(alternateFile) && isfield(alternateFile, 'folder') && isfield(alternateFile, 'name')
-        tmpFile = fullfile(alternateFile(1).folder, alternateFile(1).name);
-        if exist(tmpFile, 'file')
-            filestr = tmpFile;
-        end
+    return;
+end
+
+[~, stem] = fileparts(baseName);
+recording = strsplit(stem, '_');
+allowSpace = strcmp(ext, '_electrodes.tsv') && ~any(startsWith(recording, 'space-'));
+best = -1;
+for iFile = 1:numel(alternateFile)
+    candidate = alternateFile(iFile);
+    % Stop at the first folder with a match. Keep the first file on ties.
+    if best >= 0 && ~strcmp(candidate.folder, bestFolder), break; end
+    if candidate.isdir, continue; end
+    entities = strsplit(candidate.name(1:end-length(ext)), '_');
+    if allowSpace
+        entities(startsWith(entities, 'space-')) = [];
+    end
+    if numel(entities) > best && all(ismember(entities, recording))
+        best = numel(entities);
+        bestFolder = candidate.folder;
+        filestr = fullfile(candidate.folder, candidate.name);
     end
 end
 
