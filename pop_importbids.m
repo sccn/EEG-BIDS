@@ -694,13 +694,17 @@ for iSubject = opt.subjects
                         
                         % channel location data
                         % ---------------------
-                        % The electrode axes are needed even when bidscoord skips landmarks and metadata.
+                        % Electrode axes and units are needed even when bidscoord skips landmarks and metadata.
                         coordFiles = bids_get_all_coordsystem_files(eegFileRaw(1:end-8), coordFile);
                         selected_chanfile = bids_get_file(eegFileRaw(1:end-8), '_channels.tsv', channelFile);
                         selected_elecfile = bids_get_file(eegFileRaw(1:end-8), '_electrodes.tsv', elecFile);
+                        coordIndex = [];
                         if strcmpi(opt.bidschanloc, 'on')
-                            [EEG, channelData, elecData] = bids_importchanlocs(EEG, selected_chanfile, selected_elecfile, coordFiles);
-                            if isempty(EEG.chanlocs) || ~isfield(EEG.chanlocs, 'theta') || all(cellfun(@isempty, { EEG.chanlocs.theta }))
+                            [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, selected_chanfile, selected_elecfile, coordFiles, modality);
+                            if ~isempty(coordIndex)
+                                % Partial positions can lack theta. Keep their measured coordinates.
+                                EEG.chaninfo.unit = 'mm';
+                            elseif isempty(EEG.chanlocs) || ~isfield(EEG.chanlocs, 'theta') || all(cellfun(@isempty, { EEG.chanlocs.theta }))
                                 EEG = bids_chan_lookup(EEG, infoData);
                             end
                         else
@@ -738,6 +742,14 @@ for iSubject = opt.subjects
                         % -------------------
                         if strcmpi(opt.bidscoord, 'on')
                             [EEG, bids] = bids_importcoordsystemfile(EEG, coordFiles, 'bids', bids);
+                            % Keep the source units in bids alongside the original elecinfo.
+                            if ~isempty(coordIndex)
+                                if isfield(EEG.chaninfo.BIDS, 'coordsystems')
+                                    EEG.chaninfo.BIDS.coordsystems{coordIndex}.EEGCoordinateUnits = 'mm';
+                                else
+                                    EEG.chaninfo.BIDS.EEGCoordinateUnits = 'mm';
+                                end
+                            end
                         end
     
                         % copy information inside dataset

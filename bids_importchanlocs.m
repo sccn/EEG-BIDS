@@ -1,6 +1,6 @@
 % bids_importchanlocs - import channel info from channels.tsv and electrodes.tsv
 % Usage:
-%    [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, elecFile, coordFiles)
+%    [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, channelFile, elecFile, coordFiles, modality)
 %
 % Inputs:
 %  'EEG'         - [struct] the EEG structure
@@ -13,7 +13,8 @@
 %                  ~/BIDS_EXPORT/sub-01/ses-01/eeg/sub-01_ses-01_task-GoNogo_electrodes.tsv
 %
 %  'coordFiles'  - [optional cell array] paths to coordsystem.json files.
-%                  Without a frame, electrode coordinates are used as given.
+%  'modality'    - [optional string] recording modality (default 'eeg').
+%                  Only EEG electrode positions with a known unit are scaled to mm.
 %
 % Outputs:
 %
@@ -23,9 +24,13 @@
 %
 %   elecData    - [cell array] imported data from electrodes.tsv
 %
+%   coordIndex  - index of the sidecar used for positions in mm, or []
+%
 % Authors: Dung Truong, Arnaud Delorme, 2022
 
-function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, elecFile, coordFiles)
+function [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, channelFile, elecFile, coordFiles, modality)
+    coordIndex = [];
+    if nargin < 5, modality = 'eeg'; end
     if nargin < 4, coordFiles = {}; end
     channelData = bids_loadfile(channelFile, '');
     elecData    = bids_loadfile(elecFile, '');
@@ -94,7 +99,11 @@ function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, el
                 systems{end+1} = frame;
             end
             coords = struct('coordsystems', {systems});
-            isRAS = strcmp(bids_coordsystem_orientation(coords, local_space(elecFile)), 'RAS');
+            space = local_space(elecFile);
+            isRAS = strcmp(bids_coordsystem_orientation(coords, space), 'RAS');
+            if strcmpi(modality, 'eeg')
+                [factor, coordIndex] = electrodeUnits(systems, space);
+            end
         end
         colCoordSys = find(strcmpi(elecData(1,:), 'coordinate_system'), 1); % EMG
         elecNames = cellfun(@local_str, elecData(2:end,1), 'UniformOutput', false);
@@ -118,6 +127,8 @@ function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, el
                 byName = false;
             end
         end
+        replaced = false(1, numel(chanlocs));
+        hasPosition = false;
         nIgnored = 0;
         for iElec = 2:size(elecData,1)
             if byName
@@ -127,26 +138,40 @@ function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, el
                 iChan = iElec - 1;
                 chanlocs(iChan).labels = elecData{iElec,1};
             end
-            x = elecData{iElec,2};
-            y = elecData{iElec,3};
-            if isRAS && isnumeric(x) && isnumeric(y)
-                % File axes are right and anterior, EEGLAB uses anterior and left.
-                chanlocs(iChan).X = y;
-                chanlocs(iChan).Y = -x;
-                % Let eeg_checkchanlocs rebuild angles from the new position.
-                chanlocs(iChan).theta = [];
-                chanlocs(iChan).radius = [];
-                chanlocs(iChan).sph_theta = [];
-                chanlocs(iChan).sph_phi = [];
-                chanlocs(iChan).sph_radius = [];
-            else
-                chanlocs(iChan).X = x;
-                chanlocs(iChan).Y = y;
+            xyz = elecData(iElec,2:4);
+            if ~isempty(coordIndex)
+                % Keep the three coordinate lists aligned for convertlocs.
+                for iAxis = 1:3
+                    if isempty(xyz{iAxis})
+                        xyz{iAxis} = NaN;
+                    elseif ischar(xyz{iAxis})
+                        % A blank cell can make bids_loadfile return a text column.
+                        xyz{iAxis} = str2double(xyz{iAxis});
+                    end
+                    xyz{iAxis} = xyz{iAxis} * factor;
+                end
+                hasPosition = hasPosition || any(isfinite([xyz{:}]));
+                replaced(iChan) = true;
             end
-            chanlocs(iChan).Z = elecData{iElec,4};
+            if isRAS && isnumeric(xyz{1}) && isnumeric(xyz{2})
+                % File axes are right and anterior, EEGLAB uses anterior and left.
+                xyz(1:2) = {xyz{2}, -xyz{1}};
+                replaced(iChan) = true;
+            end
+            [chanlocs(iChan).X, chanlocs(iChan).Y, chanlocs(iChan).Z] = xyz{:};
             if ~isempty(colCoordSys) && ~isempty(elecData{iElec,colCoordSys}) && ~strcmpi(elecData{iElec,colCoordSys}, 'n/a')
                 chanlocs(iChan).coordinate_system = elecData{iElec,colCoordSys};
             end
+        end
+        if any(replaced)
+            % Refresh only the derived fields of positions replaced by the TSV.
+            updated = convertlocs(chanlocs(replaced), 'cart2topo');
+            for field = {'theta', 'radius', 'sph_theta', 'sph_phi', 'sph_radius'}
+                [chanlocs(replaced).(field{1})] = updated.(field{1});
+            end
+        end
+        if ~hasPosition
+            coordIndex = [];
         end
         if byName
             fprintf('Electrode positions matched to channels by name (the electrodes file lists another order, a subset or extra electrodes)\n');
@@ -177,6 +202,7 @@ function [EEG, channelData, elecData] = bids_importchanlocs(EEG, channelFile, el
             warning('channel location file and EEG file do not have the same number of channels - ignoring channel location BIDS files');
             chanlocs = EEG.chanlocs;
             chaninfo = EEG.chaninfo;
+            coordIndex = [];
         else
             error('channel location file and EEG file do not have the same number of channels (and no channel location in the EEG file)');
         end
@@ -194,4 +220,21 @@ end
 function s = local_str(x)
 % channel name as trimmed text (with numeric fallback for existing chanlocs labels)
 if ischar(x), s = strtrim(x); elseif isstring(x), s = strtrim(char(x)); else, s = num2str(x); end
+end
+
+function [factor, index] = electrodeUnits(systems, space)
+% Scale only when exactly one coordinate system matches the electrode space.
+    factor = 1;
+    index = [];
+    matches = find(cellfun(@(frame) strcmp(frame.space, space), systems));
+    if numel(matches) ~= 1, return; end
+    coords = systems{matches};
+    if ~isfield(coords, 'EEGCoordinateUnits') || ~ischar(coords.EEGCoordinateUnits), return; end
+    switch coords.EEGCoordinateUnits
+        case 'm',  factor = 1000;
+        case 'cm', factor = 10;
+        case 'mm', factor = 1;
+        otherwise, return;
+    end
+    index = matches;
 end
