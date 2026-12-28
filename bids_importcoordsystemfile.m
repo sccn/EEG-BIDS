@@ -154,7 +154,10 @@ end
 % ---------------------------
 function factor = checkunit(chaninfo, coordData, field)
     factor = 1;
-    if isfield(coordData, field) && isfield(chaninfo, 'unit')
+    if ~isfield(coordData, field) || isempty(coordData.(field)) || strcmpi(coordData.(field), 'n/a')
+        return;
+    end
+    if isfield(chaninfo, 'unit')
         if isequal(coordData.(field), 'mm') && isequal(chaninfo.unit, 'cm')
             factor = 1/10;
         elseif isequal(coordData.(field), 'mm') && isequal(chaninfo.unit, 'm')
@@ -170,7 +173,7 @@ function factor = checkunit(chaninfo, coordData, field)
         elseif isequal(coordData.(field), chaninfo.unit)
             factor = 1;
         else
-            error('Unit not supported')
+            warning('Unsupported %s "%s". Leaving coordinates unchanged.', field, coordData.(field));
         end
     end
 
