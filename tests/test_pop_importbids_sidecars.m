@@ -68,7 +68,7 @@ function test_pop_importbids_sidecars
         assert(~isempty(data.elecinfo) && data.elecinfo{2,2} == 11, 'Missing coordinates for %s', label);
     end
     checkCoordsystems(EEG, folder);
-    disp('test_pop_importbids_sidecars: 21 imports passed');
+    disp('test_pop_importbids_sidecars: 22 imports passed');
 end
 
 function checkCoordsystems(EEG, folder)
@@ -130,6 +130,14 @@ function checkCoordsystems(EEG, folder)
     checkPositions(root, {captrak}, {'CapTrak'});
     writelines(otherRows, [other '_electrodes.tsv']);
     checkPositions(root, {captrak}, {'CapTrak'});
+
+    % Each recording is scaled by the unit of its own coordsystem file.
+    [root, eegDir] = newDataset(EEG, folder, 'units', ["task-x_acq-a" "task-x_acq-b"]);
+    writelines(sprintf('name\tx\ty\tz\nFPz\t0.011\t0.005\t0.007'), fullfile(eegDir, 'sub-01_acq-a_electrodes.tsv'));
+    writeElectrodes(fullfile(eegDir, 'sub-01_acq-b'));
+    writelines('{"EEGCoordinateSystem":"CTF","EEGCoordinateUnits":"m"}', fullfile(eegDir, 'sub-01_acq-a_coordsystem.json'));
+    writeCoordsystem(fullfile(eegDir, 'sub-01_acq-b'), 'CTF');
+    checkPositions(root, {ctf ctf}, {'CTF' 'CTF'});
 end
 
 function [root, eegDir] = newDataset(EEG, folder, name, recordings)

@@ -244,7 +244,6 @@ end
 % scan participants
 count = 1;
 commands = {};
-task = [ 'task-' bidsFolder ];
 bids.data = [];
 bids.eventInfo = [];
 bids.data.eventdesc = [];
@@ -625,11 +624,10 @@ for iSubject = opt.subjects
                     infoData = bids_importjson([ eegFileRaw(1:end-8) '_' modality '.json' ], ['_' modality '.json']); % bids_loadfile([ eegFileRaw(1:end-8) '_eeg.json' ], infoFile);
                     bids.data = setallfields(bids.data, [iSubject-1,iFold,iFile], infoData);
     
-                    if contains(tmpFileName,'task')
-                        tStart = strfind(tmpFileName,'_task')+1;
-                        tEnd = underScores - tStart; 
-                        tEnd = min(tEnd(tEnd>0)) + tStart - 1;
-                        task = tmpFileName(tStart:tEnd);
+                    task = '';
+                    label = regexp(tmpFileName, '_task-([^_]+)_', 'tokens', 'once');
+                    if ~isempty(label)
+                        task = label{1};
                     end
                     
                     if ~strcmpi(fileExt, '.set') || strcmpi(opt.bidsevent, 'on') || strcmpi(opt.bidschanloc, 'on') || ~strcmpi(opt.outputdir, bidsFolder)
@@ -697,11 +695,15 @@ for iSubject = opt.subjects
                         sidecarBase = fullfile(subjectFolder{iFold}, tmpFileName(1:underScores(end)-1));
                         selected_chanfile = bids_get_file(sidecarBase, '_channels.tsv', channelFile);
                         selected_elecfile = bids_get_file(sidecarBase, '_electrodes.tsv', elecFile);
-                        % The electrode axes are needed even when bidscoord skips landmarks and metadata.
+                        % Electrode axes and units are needed even when bidscoord skips landmarks and metadata.
                         coordFiles = bids_get_all_coordsystem_files(sidecarBase, selected_elecfile, coordFile);
+                        coordIndex = [];
                         if strcmpi(opt.bidschanloc, 'on')
-                            [EEG, channelData, elecData] = bids_importchanlocs(EEG, selected_chanfile, selected_elecfile, coordFiles);
-                            if isempty(EEG.chanlocs) || ~isfield(EEG.chanlocs, 'theta') || all(cellfun(@isempty, { EEG.chanlocs.theta }))
+                            [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, selected_chanfile, selected_elecfile, coordFiles, modality);
+                            if ~isempty(coordIndex)
+                                % Partial positions can lack theta. Keep their measured coordinates.
+                                EEG.chaninfo.unit = 'mm';
+                            elseif isempty(EEG.chanlocs) || ~isfield(EEG.chanlocs, 'theta') || all(cellfun(@isempty, { EEG.chanlocs.theta }))
                                 EEG = bids_chan_lookup(EEG, infoData);
                             end
                         else
@@ -739,13 +741,21 @@ for iSubject = opt.subjects
                         % -------------------
                         if strcmpi(opt.bidscoord, 'on')
                             [EEG, bids] = bids_importcoordsystemfile(EEG, coordFiles, 'bids', bids);
+                            % Keep the source units in bids alongside the original elecinfo.
+                            if ~isempty(coordIndex)
+                                if isfield(EEG.chaninfo.BIDS, 'coordsystems')
+                                    EEG.chaninfo.BIDS.coordsystems{coordIndex}.EEGCoordinateUnits = 'mm';
+                                else
+                                    EEG.chaninfo.BIDS.EEGCoordinateUnits = 'mm';
+                                end
+                            end
                         end
     
                         % copy information inside dataset
                         EEG.subject = bids.participants{iSubject,pInd};
                         EEG.session = iFold;
                         EEG.run = iRun;
-                        EEG.task = task(6:end); % task is currently of format "task-<Task name>"
+                        EEG.task = task;
                         if ~isempty(recordingLabel)
                             EEG.recording = recordingLabel;
                         end
@@ -782,7 +792,11 @@ for iSubject = opt.subjects
                     end
                     
                     % building study command
-                    commands = [ commands { 'index' count 'load' eegFileNameOut 'subject' bids.participants{iSubject,pInd} 'session' iFold 'task' task(6:end) 'run' iRun } ];
+                    commands = [ commands { 'index' count 'load' eegFileNameOut 'subject' bids.participants{iSubject,pInd} 'session' iFold 'task' task 'run' iRun } ];
+                    studyTask = '';
+                    if ~isempty(task)
+                        studyTask = [ 'task-' task ];
+                    end
                     if ~isempty(recordingLabel)
                         commands = [ commands { 'recording' recordingLabel } ];
                     end
@@ -879,7 +893,7 @@ if strcmpi(opt.metadata, 'off')
     if exist('tasklist','var') && length(tasklist)~=1 && isempty(opt.bidstask)
         [STUDY, ALLEEG]  = std_editset([], [], 'commands', commands, 'filename', studyName, 'name', opt.studyName, 'task', 'task-mixed');
     else
-        [STUDY, ALLEEG]  = std_editset([], [], 'commands', commands, 'filename', studyName, 'name', opt.studyName, 'task', task);
+        [STUDY, ALLEEG]  = std_editset([], [], 'commands', commands, 'filename', studyName, 'name', opt.studyName, 'task', studyTask);
     end
     
 	% track failed datasets

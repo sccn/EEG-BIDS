@@ -62,11 +62,40 @@ end
 % ---------------
 function res = importtsv( fileName)
 
-res = loadtxt( fileName, 'verbose', 'off', 'delim', [ 9 ]);
+% loadtxt splits at every tab: hide tabs inside quoted values.
+textFile = fileName;
+fid = fopen(fileName, 'r');
+if fid < 0
+    error('Could not open TSV file %s', fileName);
+end
+txt = fread(fid, [1 Inf], '*uint8');
+fclose(fid);
+[first, last] = regexp(char(txt), '(?<=^|[\t\r\n])"(?:[^"\r\n]|"")*"(?=[\t\r\n]|$)', 'start', 'end');
+isTab = false(size(txt));
+for iVal = 1:length(first)
+    isTab(first(iVal):last(iVal)) = txt(first(iVal):last(iVal)) == 9;
+end
+hasQuotedTab = any(isTab);
+if hasQuotedTab
+    txt(isTab) = 1;
+    textFile = [ tempname '.tsv' ];
+    fid = fopen(textFile, 'w');
+    if fid < 0
+        error('Could not open temporary TSV file %s', textFile);
+    end
+    cleanupObj = onCleanup(@() delete(textFile));
+    bytesWritten = fwrite(fid, txt, 'uint8');
+    fclose(fid);
+    if bytesWritten ~= numel(txt)
+        error('Could not write temporary TSV file %s', textFile);
+    end
+end
+
+res = loadtxt( textFile, 'verbose', 'off', 'delim', [ 9 ]);
 
 % BIDS defines name and reference in channels.tsv and electrodes.tsv as text
 if ~isempty(res) && ~isempty(regexpi(fileName, '(channels|electrodes)\.tsv$', 'once'))
-    resText = loadtxt( fileName, 'verbose', 'off', 'delim', [ 9 ], 'convert', 'off' );
+    resText = loadtxt( textFile, 'verbose', 'off', 'delim', [ 9 ], 'convert', 'off' );
     textCols = false(1, size(res, 2));
     textCols(1) = true;
     for iCol = 1:size(res, 2)
@@ -81,6 +110,11 @@ if ~isempty(res) && ~isempty(regexpi(fileName, '(channels|electrodes)\.tsv$', 'o
             end
         end
     end
+end
+
+if hasQuotedTab
+    isText = cellfun(@ischar, res);
+    res(isText) = strrep(res(isText), char(1), char(9));
 end
 
 for iCol = 1:size(res,2)
