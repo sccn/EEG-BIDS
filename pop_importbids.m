@@ -386,11 +386,11 @@ for iSubject = opt.subjects
             if isempty(infoFile)
                 infoFile  = searchparent(subjectFolder{iFold}, '*_emg.json');
             end
-            channelFile   = searchparent(subjectFolder{iFold}, '*_channels.tsv');
-            elecFile      = searchparent(subjectFolder{iFold}, '*_electrodes.tsv');
-            eventFile     = searchparent(subjectFolder{iFold}, '*_events.tsv');
-            eventDescFile = searchparent(subjectFolder{iFold}, '*_events.json');
-            coordFile     = searchparent(subjectFolder{iFold}, '*_coordsystem.json');
+            channelFile   = searchparent(subjectFolder{iFold}, '*_channels.tsv', bidsFolder);
+            elecFile      = searchparent(subjectFolder{iFold}, '*_electrodes.tsv', bidsFolder);
+            eventFile     = searchparent(subjectFolder{iFold}, '*_events.tsv', bidsFolder);
+            eventDescFile = searchparent(subjectFolder{iFold}, '*_events.json', bidsFolder);
+            coordFile     = searchparent(subjectFolder{iFold}, '*_coordsystem.json', bidsFolder);
             behFile       = searchparent(fullfile(subjectFolder{iFold}, '..', 'beh'), '*_beh.tsv');
             motionFile    = searchparent(fullfile(subjectFolder{iFold}, '..', 'motion'), '*_motion.tsv');
             physioFile    = searchparent(fullfile(subjectFolder{iFold}, '..', 'physio'), '*_physio.tsv');
@@ -692,10 +692,11 @@ for iSubject = opt.subjects
                         
                         % channel location data
                         % ---------------------
+                        sidecarBase = fullfile(subjectFolder{iFold}, tmpFileName(1:underScores(end)-1));
+                        selected_chanfile = bids_get_file(sidecarBase, '_channels.tsv', channelFile);
+                        selected_elecfile = bids_get_file(sidecarBase, '_electrodes.tsv', elecFile);
                         % Electrode axes and units are needed even when bidscoord skips landmarks and metadata.
-                        coordFiles = bids_get_all_coordsystem_files(eegFileRaw(1:end-8), coordFile);
-                        selected_chanfile = bids_get_file(eegFileRaw(1:end-8), '_channels.tsv', channelFile);
-                        selected_elecfile = bids_get_file(eegFileRaw(1:end-8), '_electrodes.tsv', elecFile);
+                        coordFiles = bids_get_all_coordsystem_files(sidecarBase, selected_elecfile, coordFile);
                         coordIndex = [];
                         if strcmpi(opt.bidschanloc, 'on')
                             [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, selected_chanfile, selected_elecfile, coordFiles, modality);
@@ -725,8 +726,8 @@ for iSubject = opt.subjects
                         % event data
                         % ----------
                         if strcmpi(opt.bidsevent, 'on')
-                            eventfile              = bids_get_file(eegFileRaw(1:end-8), '_events.tsv', eventFile);
-                            selected_eventdescfile = bids_get_file(eegFileRaw(1:end-8), '_events.json', eventDescFile);
+                            eventfile              = bids_get_file(sidecarBase, '_events.tsv', eventFile);
+                            selected_eventdescfile = bids_get_file(sidecarBase, '_events.json', eventDescFile);
                     
 			                if ~isempty(eventfile)
 				                [EEG, bids, eventData, eventDesc] = bids_importeventfile(EEG, eventfile, 'bids', bids, 'eventDescFile', selected_eventdescfile, 'eventtype', opt.eventtype); 
@@ -928,19 +929,17 @@ end
 
 % search parent folders (outward search) for the file of given fileName
 % ---------------------
-function outFile = searchparent(folder, fileName)
-% search nestedly outward
-% only get exact match and filter out hidden file
-outFile = '';
-parent = folder;
-count = 4;
-while ~any(arrayfun(@(x) strcmp(lower(x.name),'dataset_description.json'), dir(parent))) && isempty(outFile) && count > 0 % dataset_description indicates root BIDS folder
-    outFile = filterHiddenFile(folder, dir(fullfile(parent, fileName)));
-    parent = fileparts(parent);
-    count = count-1;
-end
-if isempty(outFile)
-    outFile = filterHiddenFile(parent, dir(fullfile(parent, fileName)));
+function outFile = searchparent(folder, fileName, root)
+% With a root, keep all levels nearest first for per-recording selection.
+outFile = filterHiddenFile(folder, dir(fullfile(folder, fileName)));
+for depth = 1:4
+    if nargin < 3 && ~isempty(outFile), break; end
+    if (nargin == 3 && strcmp(folder, root)) || any(strcmpi({dir(folder).name}, 'dataset_description.json'))
+        break;
+    end
+    folder = fileparts(folder);
+    files = filterHiddenFile(folder, dir(fullfile(folder, fileName)));
+    outFile = [outFile(:); files(:)];
 end
 
 function fileList = filterHiddenFile(folder, fileList)
@@ -1029,23 +1028,74 @@ function filestr = bids_get_file(baseName, ext, alternateFile)
 filestr = '';
 if exist([ baseName ext ], 'file')
     filestr = [ baseName ext ];
-else
-    if ~isempty(alternateFile) && isfield(alternateFile, 'folder') && isfield(alternateFile, 'name')
-        tmpFile = fullfile(alternateFile(1).folder, alternateFile(1).name);
-        if exist(tmpFile, 'file')
-            filestr = tmpFile;
-        end
+    return;
+end
+
+[~, stem] = fileparts(baseName);
+recording = strsplit(stem, '_');
+% The electrodes file can specify its own space and digitization (acq).
+isElectrodes = strcmp(ext, '_electrodes.tsv');
+allowSpace = isElectrodes && ~any(startsWith(recording, 'space-'));
+allowAcq = isElectrodes && ~any(startsWith(recording, 'acq-'));
+best = -Inf;
+for iFile = 1:numel(alternateFile)
+    candidate = alternateFile(iFile);
+    % Stop at the first folder with a match. Keep the first file on ties.
+    if ~isempty(filestr) && ~strcmp(candidate.folder, bestFolder), break; end
+    if candidate.isdir, continue; end
+    entities = strsplit(candidate.name(1:end-length(ext)), '_');
+    if allowSpace
+        entities(startsWith(entities, 'space-')) = [];
+    end
+    score = sidecarScore(entities, recording, allowAcq);
+    if score > best
+        best = score;
+        bestFolder = candidate.folder;
+        filestr = fullfile(candidate.folder, candidate.name);
     end
 end
 
-% get all coordsystem files (single or multiple with space entity)
-function coordFiles = bids_get_all_coordsystem_files(baseName, coordFileStruct)
+% Within a folder, prefer matching files, then digitizations with an unknown acq.
+function score = sidecarScore(entities, known, allowAcq)
+matched = ismember(entities, known);
+if all(matched)
+    score = numel(entities);
+elseif allowAcq && all(startsWith(entities(~matched), 'acq-'))
+    % Keep every fallback below zero, even when task and run both match.
+    score = -1 - numel(setdiff(known, entities));
+else
+    score = -Inf;
+end
+
+% get the coordsystem files of a recording and its electrodes file, one per space
+% The nearest folder wins, then the file with the most matching entities.
+function coordFiles = bids_get_all_coordsystem_files(baseName, elecFile, candidates)
 coordFiles = {};
-if ~isempty(coordFileStruct) && isfield(coordFileStruct, 'folder') && isfield(coordFileStruct, 'name')
-    % Return all coordsystem files found (could be single or multiple with space)
-    for i = 1:length(coordFileStruct)
-        coordFiles{end+1} = fullfile(coordFileStruct(i).folder, coordFileStruct(i).name);
+ext = '_coordsystem.json';
+[~, stem] = fileparts(baseName);
+[~, elecStem] = fileparts(elecFile);
+known = [strsplit(stem, '_') strsplit(elecStem, '_')];
+allowAcq = ~any(startsWith(known, 'acq-'));
+spaces = {}; folders = {}; scores = [];
+for iFile = 1:numel(candidates)
+    candidate = candidates(iFile);
+    if candidate.isdir, continue; end
+    entities = strsplit(candidate.name(1:end-length(ext)), '_');
+    isSpace = startsWith(entities, 'space-');
+    space = strjoin(entities(isSpace), '_');
+    entities(isSpace) = [];
+    score = sidecarScore(entities, known, allowAcq);
+    if score == -Inf, continue; end
+    iSpace = find(strcmp(spaces, space), 1);
+    if isempty(iSpace)
+        iSpace = numel(spaces) + 1;
+    elseif ~strcmp(folders{iSpace}, candidate.folder) || score <= scores(iSpace)
+        continue;
     end
+    spaces{iSpace} = space;
+    folders{iSpace} = candidate.folder;
+    scores(iSpace) = score;
+    coordFiles{iSpace} = fullfile(candidate.folder, candidate.name);
 end
 
 % format other data types than EEG, MEG, iEEG
