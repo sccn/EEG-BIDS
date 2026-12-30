@@ -104,7 +104,8 @@ function test_bids_writeelectrodefile_runs()
     subject.file = {recording recording};
     subject.run = [1 2];
     bids_export(subject, 'targetdir', target, 'tInfo', struct('TaskName', 'rest'), ...
-       'elecexport', 'on', 'exportformat', 'eeglab');
+      'eInfoDesc', struct('onset', struct('Description', 'Event onset in seconds')), ...
+      'elecexport', 'on', 'exportformat', 'eeglab');
     systems = dir(fullfile(target, '**', '*coordsystem.json'));
     electrodes = dir(fullfile(target, '**', '*electrodes.tsv'));
     assert(isscalar(systems) && ~contains(systems.name, '_run-'));
