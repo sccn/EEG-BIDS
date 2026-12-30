@@ -152,6 +152,14 @@ if ~isempty(STUDY.task)
     options = [options { 'taskName' taskTmp }];
 end
 
+% Older studies imported with bidsevent off may store numeric empty arrays.
+if isfield(EEG(1).BIDS, 'eInfo') && isempty(EEG(1).BIDS.eInfo)
+    EEG(1).BIDS.eInfo = {};
+end
+if isfield(EEG(1).BIDS, 'eInfoDesc') && isempty(EEG(1).BIDS.eInfoDesc)
+    EEG(1).BIDS.eInfoDesc = struct(); % Write {} instead of [] in events.json
+end
+
 bidsFieldsFromALLEEG = fieldnames(EEG(1).BIDS); % All EEG should share same BIDS info  -> using EEG(1)
 % tInfo.SubjectArtefactDescription is not shared, arguments passed as `notes` below
 for f=1:numel(bidsFieldsFromALLEEG)
