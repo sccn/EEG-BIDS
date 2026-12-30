@@ -8,7 +8,7 @@
 %   bidsfolder - a loaded epoched EEG dataset structure.
 %
 % Outputs:
-%   fields   - [cell array] list of event fields in events.tsv
+%   fields   - [cell array] event fields in events.tsv, with 'type' and 'trial_type' listed as 'trial_type'
 %
 % Authors: Dung Truong, Arnaud Delorme, SCCN, INC, UCSD, March, 2022
 
@@ -50,4 +50,10 @@ for iFile = 1:length(files)
 %             fields = union(fields, fieldnames(res)); % has additional fields Properties, Rows and Variables that need to be removeds
         end
     end
+end
+
+% Offer one label choice for files with either column.
+isLabel = ismember(lower(fields), {'type' 'trial_type'});
+if any(isLabel)
+    fields = union(fields(~isLabel), {'trial_type'});
 end

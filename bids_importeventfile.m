@@ -12,6 +12,7 @@
 %  'bids'          - [struct] structure that saves imported BIDS information. Default is []
 %  'eventDescFile' - [string] path to events.json file if applicable. Default is empty
 %  'eventtype'     - [string] BIDS event column to be used as type in EEG.event. Default is 'value'
+%                    'trial_type' reads 'type' when there is no 'trial_type' column.
 %
 %  'usevislab'     - [string] Whether to use VisLab's functions. Default 'off'
 % Outputs:
@@ -52,7 +53,7 @@ else
     indSample    = strmatch('sample', lower(eventData(1,:)), 'exact');
     indType      = strmatch('type', lower(eventData(1,:)), 'exact');
     indTrialType = strmatch('trial_type', lower(eventData(1,:)), 'exact');
-    if ~isempty(indType) && isempty(indTrialType)
+    if ~isempty(indType) && isempty(indTrialType) && ~strcmp(g.eventtype, 'type')
         eventData(1,indType) = { 'trial_type' }; % renaming type as trial_type because erased below
     end
     
