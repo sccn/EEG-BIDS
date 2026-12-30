@@ -32,7 +32,7 @@ flagExport = opt.export;
 % remove task because a bug in v1.10.0 validator returns an error (MAYBE REMOVE THAT SECTION LATER)
 ind = strfind(fileOut, 'task-');
 if ~isempty(ind)
-    ind_ = find(fileOut(ind:end) == '_');
+    ind_ = find(fileOut(ind:end) == '_', 1);
     if isempty(ind_)
         ind_ = length(fileOut(ind:end))+1;
     end
@@ -42,7 +42,7 @@ end
 % remove desc as well (MAYBE REMOVE THAT SECTION LATER)
 ind = strfind(fileOut, 'desc-');
 if ~isempty(ind)
-    ind_ = find(fileOut(ind:end) == '_');
+    ind_ = find(fileOut(ind:end) == '_', 1);
     if isempty(ind_)
         ind_ = length(fileOut(ind:end))+1;
     end
