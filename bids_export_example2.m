@@ -133,10 +133,10 @@ eInfo = {'onset'         'latency';
          'value'         'type' }; % ADD HED HERE
 
 eInfoDesc.onset.Description = 'Event onset';
-eInfoDesc.onset.Units = 'second';
+eInfoDesc.onset.Units = 's';
 
 eInfoDesc.response_time.Description = 'Latency of button press after auditory stimulus';
-eInfoDesc.response_time.Levels.Units = 'millisecond';
+eInfoDesc.response_time.Levels.Units = 'ms';
 
 eInfoDesc.trial_type.Description = 'Type of event';
 eInfoDesc.trial_type.Levels.stimulus = 'Auditory stimulus';
