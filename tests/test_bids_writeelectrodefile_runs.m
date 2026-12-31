@@ -8,7 +8,7 @@ function test_bids_writeelectrodefile_runs()
   run1 = 'sub-01_task-rest_run-01';
   run2 = 'sub-01_task-rest_run-02';
   coord = 'sub-01_coordsystem.json';
-  cases = {@positions, @session, @noRun, @parent, @spaces, @frames, @units, @replace, @roundTrip};
+  cases = {@positions, @session, @noRun, @parent, @spaces, @frames, @units, @mixedRuns, @replace, @roundTrip};
   failures = 0;
   for k = 1:numel(cases)
     folder = tempname;
@@ -66,21 +66,27 @@ function test_bids_writeelectrodefile_runs()
   function frames(root)
     first = EEG;
     first.chaninfo.BIDS.EEGCoordinateSystem = 'CapTrak';
-    conflict(root, first, EEG);
+    conflict(root, first, EEG, run2);
   end
 
   function units(root)
     second = EEG;
     second.chaninfo.BIDS.EEGCoordinateUnits = 'cm';
-    conflict(root, EEG, second);
+    conflict(root, EEG, second, run2);
   end
 
-  function conflict(root, first, second)
+  function mixedRuns(root)
+    second = EEG;
+    second.chaninfo.BIDS.EEGCoordinateUnits = 'cm';
+    conflict(root, EEG, second, 'sub-01_task-odd');
+  end
+
+  function conflict(root, first, second, secondName)
     bids_writeelectrodefile(first, fullfile(root, run1), 'export', 'on');
     filename = fullfile(root, coord);
     before = fileread(filename);
     try
-      bids_writeelectrodefile(second, fullfile(root, run2), 'export', 'on');
+      bids_writeelectrodefile(second, fullfile(root, secondName), 'export', 'on');
     catch err
       assert(strcmp(err.identifier, 'bids_writeelectrodefile:CoordinateConflict'));
       assert(contains(err.message, filename) && strcmp(before, fileread(filename)));

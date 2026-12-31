@@ -53,7 +53,8 @@ end
 
 % BIDS allows run- in electrodes.tsv but not in coordsystem.json.
 coordOut = regexprep(fileOut, '_run-[^_/\\]*(?=[^/\\]*$)', '');
-isShared = ~strcmp(coordOut, fileOut);
+% An export without a run label can follow a numbered run.
+isShared = ~strcmp(coordOut, fileOut) || ~isempty(dir([coordOut '_run-*_electrodes.tsv']));
 
 if isfield(EEG.chaninfo, 'filename') && isequal(flagExport, 'auto')
     templates = {'GSN-HydroCel-32.sfp', 'GSN65v2_0.sfp', 'GSN129.sfp', 'GSN-HydroCel-257.sfp', 'standard-10-5-cap385.elp', 'standard_1005.elc', 'standard_1005.ced'};
