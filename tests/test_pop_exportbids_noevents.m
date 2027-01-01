@@ -54,6 +54,20 @@ function checkExport(EEG, legacy)
     else
         rows = splitlines(strtrim(fileread(events)));
         assert(numel(rows) - 1 == numel(EEG.event));
+
+        custom = fullfile(folder, 'custom');
+        desc.onset.Description = 'Custom event onset';
+        [~, exported] = pop_exportbids(S, A, 'targetdir', custom, ...
+            'eInfo', {'onset' 'latency'; 'mycode' 'type'}, 'eInfoDesc', desc);
+        meta = jsondecode(fileread(fullfile(custom, 'task-rest_events.json')));
+        assert(strcmp(meta.onset.Description, desc.onset.Description));
+        file = fullfile(custom, 'sub-01', 'eeg', 'sub-01_task-rest_events.tsv');
+        values = split(splitlines(strip(string(fileread(file)))), char(9));
+        code = values(1, :) == "mycode";
+        assert(sum(code) == 1);
+        assert(isequal(values(2:end, code), string({EEG.event.type})'));
+        assert(isequal(exported.BIDS.eInfo, A.BIDS.eInfo));
+        assert(isequal(exported.BIDS.eInfoDesc, A.BIDS.eInfoDesc));
     end
     fprintf('PASS legacy=%d events=%d\n', legacy, numel(EEG.event));
 end
