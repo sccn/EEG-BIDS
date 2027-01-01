@@ -229,6 +229,7 @@ end
 % if no participants.tsv, use subjects folder names as their IDs
 if isempty(bids.participants)
     participantFolders = dir(fullfile(bidsFolder, 'sub-*'));
+    participantFolders = participantFolders([participantFolders.isdir]); % ignore files named sub-*
     bids.participants = {'participant_id' participantFolders.name }';
 end
 
