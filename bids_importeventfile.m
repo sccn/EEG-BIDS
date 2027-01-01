@@ -51,6 +51,22 @@ if isempty(eventData)
 else
     events       = struct([]);
     indSample    = strmatch('sample', lower(eventData(1,:)), 'exact');
+    % A text Sample column is metadata. Missing cells can make numbers
+    % load as strings, so parse a copy and keep eventData unchanged.
+    sampleData = eventData;
+    for iCol = indSample(:)'
+        vals = eventData(2:end,iCol);
+        isText = cellfun(@ischar, vals);
+        isMissing = cellfun(@isempty, vals);
+        isMissing(isText) = ismember(lower(strtrim(vals(isText))), {'' 'n/a' 'nan'});
+        vals(isText) = num2cell(str2double(vals(isText)));
+        vals(isMissing) = { NaN };
+        if any(cellfun(@isnan, vals) & isText & ~isMissing)
+            indSample(indSample == iCol) = [];
+        else
+            sampleData(2:end,iCol) = vals;
+        end
+    end
     indType      = strmatch('type', lower(eventData(1,:)), 'exact');
     indTrialType = strmatch('trial_type', lower(eventData(1,:)), 'exact');
     if ~isempty(indType) && isempty(indTrialType) && ~strcmp(g.eventtype, 'type')
@@ -70,16 +86,16 @@ else
         events(end).duration   = eventData{iEvent,2}*EEG.srate;   % convert to samples
         bids.eventInfo = {'onset' 'latency'; 'duration' 'duration'}; % order in events.tsv: onset duration
         if ~isempty(indSample)
-            if ~isnan(eventData{iEvent,indSample})
-                events(end).sample = eventData{iEvent,indSample} + 1;
-                events(end).latency = eventData{iEvent,indSample} + 1;
+            if ~isnan(sampleData{iEvent,indSample})
+                events(end).sample = sampleData{iEvent,indSample} + 1;
+                events(end).latency = sampleData{iEvent,indSample} + 1;
                 if isempty(bids.eventInfo) || ~strcmpi(bids.eventInfo{end,1}, 'sample')
                     bids.eventInfo(end+1,:) = {'sample' 'sample'};
                 end
             end
         end
         for iField = 1:length(eventData(1,:))
-            if ~any(strcmpi(eventData{1,iField}, {'onset', 'duration', 'sample', g.eventtype}))
+            if ~any(iField == indSample) && ~any(strcmpi(eventData{1,iField}, {'onset', 'duration', g.eventtype}))
                 events(end).(eventData{1,iField}) = eventData{iEvent,iField};
                 bids.eventInfo(end+1,:) = { eventData{1,iField} eventData{1,iField} };
             end
