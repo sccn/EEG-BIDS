@@ -571,6 +571,10 @@ for iSubj = 1:length(files)
         if length(strs) ~= length(unique(strs))
             error(sprintf('Subject %d does not have unique task, session and runs for each file', iSubj));
         end
+        % BIDS forbids names that differ only in case, and some disks merge them
+        if length(strs) ~= length(unique(lower(strs)))
+            error(sprintf('Subject %d has files whose task, session and run differ only in letter case, which BIDS does not allow', iSubj));
+        end
     end
 end
 
