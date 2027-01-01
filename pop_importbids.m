@@ -245,8 +245,8 @@ end
 count = 1;
 commands = {};
 bids.data = [];
-bids.eventInfo = [];
-bids.data.eventdesc = [];
+bids.eventInfo = {};
+bids.data.eventdesc = struct([]);
 bids.data.eventinfo = [];
 inconsistentChannels = 0;
 inconsistentEvents   = 0;

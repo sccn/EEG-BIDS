@@ -152,7 +152,18 @@ if ~isempty(STUDY.task)
     options = [options { 'taskName' taskTmp }];
 end
 
+% Empty study fields must not override event options supplied by the caller.
 bidsFieldsFromALLEEG = fieldnames(EEG(1).BIDS); % All EEG should share same BIDS info  -> using EEG(1)
+if isfield(EEG(1).BIDS, 'eInfo') && isempty(EEG(1).BIDS.eInfo)
+    bidsFieldsFromALLEEG(strcmp(bidsFieldsFromALLEEG, 'eInfo')) = [];
+end
+if isfield(EEG(1).BIDS, 'eInfoDesc') && isempty(EEG(1).BIDS.eInfoDesc)
+    bidsFieldsFromALLEEG(strcmp(bidsFieldsFromALLEEG, 'eInfoDesc')) = [];
+    if ~any(strcmpi(options(1:2:end), 'eInfoDesc'))
+        options = [options { 'eInfoDesc' struct() }]; % Write {} instead of [] in events.json
+    end
+end
+
 % tInfo.SubjectArtefactDescription is not shared, arguments passed as `notes` below
 importOnlyFields = {'bidsstats' 'scannedElectrodes' 'sourcefile'}; % set by pop_importbids, not bids_export options
 for f=1:numel(bidsFieldsFromALLEEG)
