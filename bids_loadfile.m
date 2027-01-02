@@ -9,6 +9,7 @@
 %                    found
 %
 % Note: keeps name and reference columns as text in channels.tsv and electrodes.tsv.
+%       Keeps participant_id as text in participants.tsv.
 
 function data = bids_loadfile(localFile, globalFile, rawFlag)
 [~,~,ext] = fileparts(localFile);
@@ -93,15 +94,22 @@ end
 
 res = loadtxt( textFile, 'verbose', 'off', 'delim', [ 9 ]);
 
-% BIDS defines name and reference in channels.tsv and electrodes.tsv as text
-if ~isempty(res) && ~isempty(regexpi(fileName, '(channels|electrodes)\.tsv$', 'once'))
+% Restore text columns that can contain numeric-looking labels.
+isChannelFile = ~isempty(regexpi(fileName, '(channels|electrodes)\.tsv$', 'once'));
+isParticipantFile = ~isempty(regexpi(fileName, '(^|[\\/])participants\.tsv$', 'once'));
+if ~isempty(res) && (isChannelFile || isParticipantFile)
     resText = loadtxt( textFile, 'verbose', 'off', 'delim', [ 9 ], 'convert', 'off' );
     textCols = false(1, size(res, 2));
-    textCols(1) = true;
-    for iCol = 1:size(res, 2)
-        if ischar(res{1, iCol}) && any(strcmpi(strtrim(res{1, iCol}), {'name', 'reference'}))
-            textCols(iCol) = true;
+    if isChannelFile
+        textCols(1) = true;
+        for iCol = 1:size(res, 2)
+            if ischar(res{1, iCol}) && any(strcmpi(strtrim(res{1, iCol}), {'name', 'reference'}))
+                textCols(iCol) = true;
+            end
         end
+    else
+        % A byte order mark can precede the header, as in pop_importbids.
+        textCols = cellfun(@(x) ischar(x) && contains(x, 'participant_id'), res(1,:));
     end
     for iCol = find(textCols)
         for iRow = 1:size(res, 1)
