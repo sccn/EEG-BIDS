@@ -12,6 +12,8 @@
 %  'Export'    - ['on'|'off'|'auto']
 %  'rootdir'   - [string] root BIDS directory for space-entity coordsystem files
 %
+% Runs share coordsystem.json and must agree on coordinate metadata, including units.
+%
 % Authors: Dung Truong, Arnaud Delorme, 2022
 
 function bids_writeelectrodefile(EEG, fileOut, varargin)
@@ -34,6 +36,11 @@ fileOut = regexprep(fileOut, '_task-[^_/\\]*(?=[^/\\]*$)', '');
 
 % remove desc as well (MAYBE REMOVE THAT SECTION LATER)
 fileOut = regexprep(fileOut, '_desc-[^_/\\]*(?=[^/\\]*$)', '');
+
+% BIDS allows run- in electrodes.tsv but not in coordsystem.json.
+coordOut = regexprep(fileOut, '_run-[^_/\\]*(?=[^/\\]*$)', '');
+% An export without a run label can follow a numbered run.
+isShared = ~strcmp(coordOut, fileOut) || ~isempty(dir([coordOut '_run-*_electrodes.tsv']));
 
 if isfield(EEG.chaninfo, 'filename') && isequal(flagExport, 'auto')
     templates = {'GSN-HydroCel-32.sfp', 'GSN65v2_0.sfp', 'GSN129.sfp', 'GSN-HydroCel-257.sfp', 'standard-10-5-cap385.elp', 'standard_1005.elc', 'standard_1005.ced'};
@@ -255,13 +262,15 @@ if any(strcmp(flagExport, {'auto', 'on'})) && ~isempty(EEG.chanlocs) && isfield(
                 % Space-entity coordsystem files go at root if rootdir is provided
                 if ~isempty(opt.rootdir)
                     filename = fullfile(opt.rootdir, sprintf('space-%s_coordsystem.json', cs.space));
+                    jsonwrite(filename, coordStruct, struct('indent','  '));
+                    continue;
                 else
-                    filename = sprintf('%s_space-%s_coordsystem.json', fileOut, cs.space);
+                    filename = sprintf('%s_space-%s_coordsystem.json', coordOut, cs.space);
                 end
             else
-                filename = sprintf('%s_coordsystem.json', fileOut);
+                filename = sprintf('%s_coordsystem.json', coordOut);
             end
-            jsonwrite(filename, coordStruct, struct('indent','  '));
+            write_coordsystem(filename, coordStruct, isShared);
         end
     else
         % Single coordinate system (backward compatibility)
@@ -305,12 +314,26 @@ if any(strcmp(flagExport, {'auto', 'on'})) && ~isempty(EEG.chanlocs) && isfield(
         % For EMG with single coordinate system, write at root if rootdir provided
         if isEMG && ~isempty(opt.rootdir)
             filename = fullfile(opt.rootdir, 'coordsystem.json');
+            jsonwrite(filename, coordsystemStruct, struct('indent','  '));
         else
-            filename = [fileOut '_coordsystem.json'];
+            filename = [coordOut '_coordsystem.json'];
+            write_coordsystem(filename, coordsystemStruct, isShared);
         end
-        jsonwrite(filename, coordsystemStruct, struct('indent','  '));
     end
 end
+
+function write_coordsystem(filename, coordStruct, isShared)
+opt = struct('indent','  ');
+if isShared && isfile(filename)
+    existing = strrep(fileread(filename), char(13), '');
+    if ~strcmp(existing, jsonwrite(coordStruct, opt))
+        error('bids_writeelectrodefile:CoordinateConflict', ...
+            ['BIDS runs of one subject and session share the coordinate system in %s. ' ...
+             'Use the same coordinate system and units for all runs, or delete this file ' ...
+             'if it is left from an earlier export.'], filename);
+    end
+end
+jsonwrite(filename, coordStruct, opt);
 
 % Helper function to get field value or 'n/a' for electrode fields
 function value = getfield_or_na_elec(struct, fieldname)
