@@ -121,6 +121,10 @@ function [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, cha
                 % Keep positional extra rows for channels.tsv and the EGI reference.
                 byName = ~isequal(lower(chanNames(1:nCommon)), lower(elecNames(1:nCommon)'));
             end
+            % An exact spelling on a different row takes precedence over position.
+            hasExact = ismember(chanNames, elecNames);
+            byName = byName || any(hasExact(1:nCommon) & ...
+                ~strcmp(chanNames(1:nCommon), elecNames(1:nCommon)'));
             if byName && ~any(ismember(lower(elecNames), lower(chanNames)))
                 % no name in common (e.g. "EEG Fp1" vs "Fp1"): names cannot be
                 % matched, so keep the positional assignment
@@ -133,7 +137,10 @@ function [EEG, channelData, elecData, coordIndex] = bids_importchanlocs(EEG, cha
         nIgnored = 0;
         for iElec = 2:size(elecData,1)
             if byName
-                iChan = find(strcmpi(chanNames, elecNames{iElec-1}), 1);
+                iChan = find(strcmp(chanNames, elecNames{iElec-1}), 1);
+                if isempty(iChan)
+                    iChan = find(strcmpi(chanNames, elecNames{iElec-1}) & ~hasExact, 1);
+                end
                 if isempty(iChan), nIgnored = nIgnored + 1; continue; end
             else
                 iChan = iElec - 1;

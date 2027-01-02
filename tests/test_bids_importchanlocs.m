@@ -120,7 +120,40 @@ function test_bids_importchanlocs
         B = importElectrodesOnly(root, A, [header rows{k}]);
         checkPositions(B, A.data, {'C0' 'C1'}, expected{k});
     end
-    disp('test_bids_importchanlocs: 19 cases passed');
+
+    % 20 to 26, reserve exact spellings regardless of row order or channels.tsv.
+    c1 = 'C1\t32\t77\t19\n';
+    variant = 'c0\t0\t0\t100\n';
+    both = {-32 77 19; 32 77 19};
+    first = [c0 c1 variant];
+    last = [variant c1 c0];
+    writeText(channelFile, 'name\ttype\tunits\nC0\tEEG\tuV\nC1\tEEG\tuV\n');
+    cases = {
+        {'C0' 'C1'}, '',          first,                  both
+        {'C0' 'C1'}, '',          last,                   both
+        {'C0' 'C1'}, '',          lower([c1 c0]),         both
+        {'C0' 'c0'}, '',          [variant c0],           {-32 77 19; 0 0 100}
+        {'C0' 'C1'}, channelFile, first,                  both
+        {'C0' 'C1'}, channelFile, last,                   both
+        {'Fz' 'Cz'}, '',          'Fz\t-32\t77\t19\ncz\t0\t0\t100\nCz\t32\t77\t19\n', both
+    };
+    for k = 1:size(cases, 1)
+        recording = A;
+        recording.chanlocs = struct('labels', cases{k,1});
+        writeText(elecFile, [header cases{k,3}]);
+        B = bids_importchanlocs(recording, cases{k,2}, elecFile);
+        checkPositions(B, A.data, cases{k,1}, cases{k,4});
+    end
+
+    % 27, the exact row also determines the angles for CTF coordinates in mm.
+    root = fullfile(folder, 'bids_case');
+    B = importElectrodesOnly(root, A, [header first], ...
+        '{"EEGCoordinateSystem":"CTF","EEGCoordinateUnits":"mm"}');
+    checkPositions(B, A.data, {'C0' 'C1'}, both);
+    expected = convertlocs(struct('X', both(:,1)', 'Y', both(:,2)', 'Z', both(:,3)'), 'cart2topo');
+    assert(all(abs([B.chanlocs.theta] - [expected.theta]) < 1e-9));
+    assert(all(abs([B.chanlocs.radius] - [expected.radius]) < 1e-9));
+    disp('test_bids_importchanlocs: 27 cases passed');
 end
 
 function checkPositions(B, data, labels, xyz)
@@ -131,14 +164,19 @@ function checkPositions(B, data, labels, xyz)
     assert(isequal(B.data, data), 'Channel data changed');
 end
 
-function B = importElectrodesOnly(root, A, electrodes)
+function B = importElectrodesOnly(root, A, electrodes, coordsystem)
     eegDir = fullfile(root, 'sub-01', 'eeg');
     mkdir(eegDir);
     writeText(fullfile(root, 'dataset_description.json'), '{"Name":"test","BIDSVersion":"1.9.0"}');
     writeText(fullfile(eegDir, 'sub-01_task-rest_eeg.json'), '{"TaskName":"rest","SamplingFrequency":100}');
     writeText(fullfile(eegDir, 'sub-01_task-rest_electrodes.tsv'), electrodes);
     evalc('pop_saveset(A, ''filename'', ''sub-01_task-rest_eeg.set'', ''filepath'', eegDir);');
-    evalc('[~, ALLEEG] = pop_importbids(root, ''outputdir'', fullfile(root, ''out''));');
+    args = {};
+    if nargin > 3
+        writeText(fullfile(eegDir, 'sub-01_task-rest_coordsystem.json'), coordsystem);
+        args = {'bidschanloc', 'on', 'bidsevent', 'off', 'bidscoord', 'off'};
+    end
+    evalc('[~, ALLEEG] = pop_importbids(root, ''outputdir'', fullfile(root, ''out''), args{:});');
     B = eeg_checkset(ALLEEG(1), 'loaddata');
 end
 
