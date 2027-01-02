@@ -30,6 +30,71 @@ function test_bids_importeventfile
     EEG.data = EEG.data(:,:,1);
     checkImport(EEG, file, [header '0\t0\tX\n0.99\t0\tX\n'], [1 100], []);
     disp('test_bids_importeventfile: 6 cases passed');
+
+    sample = fullfile(fileparts(which('eeglab')), 'sample_data');
+    EEG = pop_loadset('filename', 'eeglab_data.set', 'filepath', sample);
+    EEG = pop_select(EEG, 'channel', [3 4], 'time', [0 2]);
+    EEG = pop_resample(EEG, 100);
+    S = {'S1' 'S2'};
+    T = {'T1' 'T2'};
+    V = {'V1' 'V2'};
+    % Headers, labels for type, trial_type, and default without value
+    cases = {
+        {'type'},              S,  S,  {};
+        {'trial_type'},        {}, T,  {};
+        {'type' 'trial_type'}, S,  T,  S;
+        {},                    {}, {}, {};
+        {'Type'},              S,  S,  {};
+        {'TRIAL_TYPE'},        {}, T,  {};
+    };
+    for i = 1:size(cases, 1)
+        for withValue = [false true]
+            fields = cases{i, 1};
+            expected = cases{i, 4};
+            if withValue
+                fields{end+1} = 'value';
+                expected = V;
+            end
+            writeEvents(file, fields);
+            checkLabels(EEG, file, cases{i, 2}, 'eventtype', 'type');
+            checkLabels(EEG, file, cases{i, 3}, 'eventtype', 'trial_type');
+            checkLabels(EEG, file, expected);
+        end
+    end
+    disp('test_bids_importeventfile: 36 label cases passed');
+end
+
+function writeEvents(file, fields)
+    rows = {'onset' 'duration'; '0' '0'; '1.5' '0'};
+    for i = 1:numel(fields)
+        switch lower(fields{i})
+            case 'type'
+                labels = {'S1'; 'S2'};
+            case 'trial_type'
+                labels = {'T1'; 'T2'};
+            case 'value'
+                labels = {'V1'; 'V2'};
+        end
+        rows(:, end+1) = [fields(i); labels];
+    end
+    fid = fopen(file, 'wt');
+    for i = 1:3
+        fprintf(fid, '%s\n', strjoin(rows(i, :), char(9)));
+    end
+    fclose(fid);
+end
+
+function checkLabels(EEG, file, expected, varargin)
+    EEG = bids_importeventfile(EEG, file, varargin{:});
+    assert(isequal([EEG.event.latency], [1 151]));
+    if isempty(expected)
+        assert(~isfield(EEG.event, 'type'));
+    else
+        assert(isequal({EEG.event.type}, expected));
+        if ~isempty(varargin) && strcmp(varargin{2}, 'type') && ~contains(lower(fileread(file)), 'trial_type')
+            assert(~isfield(EEG.event, 'trial_type'));
+        end
+    end
 end
 
 function checkImport(EEG, file, contents, latencies, epochs)

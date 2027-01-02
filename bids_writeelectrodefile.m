@@ -32,24 +32,10 @@ end
 flagExport = opt.export;
 
 % remove task because a bug in v1.10.0 validator returns an error (MAYBE REMOVE THAT SECTION LATER)
-ind = strfind(fileOut, 'task-');
-if ~isempty(ind)
-    ind_ = find(fileOut(ind:end) == '_');
-    if isempty(ind_)
-        ind_ = length(fileOut(ind:end))+1;
-    end
-    fileOut(ind-1:ind+ind_-2) = [];
-end
+fileOut = regexprep(fileOut, '_task-[^_/\\]*(?=[^/\\]*$)', '');
 
 % remove desc as well (MAYBE REMOVE THAT SECTION LATER)
-ind = strfind(fileOut, 'desc-');
-if ~isempty(ind)
-    ind_ = find(fileOut(ind:end) == '_');
-    if isempty(ind_)
-        ind_ = length(fileOut(ind:end))+1;
-    end
-    fileOut(ind-1:ind+ind_-2) = [];
-end
+fileOut = regexprep(fileOut, '_desc-[^_/\\]*(?=[^/\\]*$)', '');
 
 % BIDS allows run- in electrodes.tsv but not in coordsystem.json.
 coordOut = regexprep(fileOut, '_run-[^_/\\]*(?=[^/\\]*$)', '');
