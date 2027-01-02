@@ -187,9 +187,9 @@ pInfoDesc.group.Levels.novice = 'novice meditator';
 % event column description for xxx-events.json file (only one such file)
 % ----------------------------------------------------------------------
 eInfoDesc.onset.Description = 'Event onset';
-eInfoDesc.onset.Units = 'second';
+eInfoDesc.onset.Units = 's';
 eInfoDesc.duration.Description = 'Event duration';
-eInfoDesc.duration.Units = 'second';
+eInfoDesc.duration.Units = 's';
 eInfoDesc.trial_type.Description = 'Type of event (different from EEGLAB convention)';
 eInfoDesc.trial_type.Levels.stimulus = 'Onset of first question';
 eInfoDesc.trial_type.Levels.response = 'Response to question 1, 2 or 3';

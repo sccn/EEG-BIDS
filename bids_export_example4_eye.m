@@ -50,10 +50,10 @@ pInfoDesc.age.Units       = 'years';
 %          'value'         'type' }; % ADD HED HERE
 % 
 % eInfoDesc.onset.Description = 'Event onset';
-% eInfoDesc.onset.Units = 'second';
+% eInfoDesc.onset.Units = 's';
 % 
 % eInfoDesc.response_time.Description = 'Latency of button press after auditory stimulus';
-% eInfoDesc.response_time.Levels.Units = 'millisecond';
+% eInfoDesc.response_time.Levels.Units = 'ms';
 
 %% Content for README file
 % -----------------------

@@ -49,10 +49,10 @@ eInfo = {'onset'         'latency';
          'value'         'type' }; % ADD HED HERE
 
 eInfoDesc.onset.Description = 'Event onset';
-eInfoDesc.onset.Units = 'second';
+eInfoDesc.onset.Units = 's';
 
 eInfoDesc.response_time.Description = 'Latency of button press after auditory stimulus';
-eInfoDesc.response_time.Levels.Units = 'millisecond';
+eInfoDesc.response_time.Levels.Units = 'ms';
 
 % You do not need to define both trial type and value in this simple
 % example, but it is good to know that both exist. There is no definite

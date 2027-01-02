@@ -36,9 +36,9 @@
 %                See the BIDS format for more information
 %                eInfo.onset.LongName = 'Event onset'; % change default value
 %                eInfo.onset.Description = 'Event onset';
-%                eInfo.onset.Units = 'seconds';
+%                eInfo.onset.Units = 's';
 %                eInfo.reaction_time.LongName = 'Reaction time';
-%                eInfo.reaction_time.Units = 'seconds';
+%                eInfo.reaction_time.Units = 's';
 %
 %  'renametype' - [cell] 2 column cell table for renaming type.
 %                                     For example { '2'    'standard';
