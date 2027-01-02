@@ -62,6 +62,59 @@ function test_bids_importeventfile
         end
     end
     disp('test_bids_importeventfile: 36 label cases passed');
+
+    EEG = eeg_emptyset;
+    EEG.srate = 100;
+    EEG.data = zeros(1, 1000);
+    EEG = eeg_checkset(EEG);
+    % Header and two rows, latencies, one-based samples or text, extra Sample field
+    cases = {
+        {'Sample'; 'face'; 'house'}, [2.5 7.5], {}, {'face' 'house'};
+        {'sample'; 'face'; 'house'}, [2.5 7.5], {'face' 'house'}, {};
+        {'sample'; '3'; 'house'},    [2.5 7.5], {'3' 'house'}, {};
+        {'sample' 'Sample'; '3' 'face'; '9' 'house'}, [4 10], {4 10}, {'face' 'house'};
+        {'sample'; '3'; '9'},        [4 10],    {4 10}, {};
+        {'Sample'; '3'; '9'},        [4 10],    {4 10}, {};
+        {'sample'; '3'; 'n/a'},      [4 7.5],   {4 []}, {};
+        {'sample'; '3'; ''},         [4 7.5],   {4 []}, {};
+        {'sample'; '12'; 'NaN'},     [13 7.5],  {13 []}, {};
+        {'sample'; ''; ''},          [2.5 7.5], {}, {};
+        {'sample'; 'n/a'; 'n/a'},    [2.5 7.5], {}, {};
+        {'SAMPLE'; '3.25'; '9.5'},   [4.25 10.5], {4.25 10.5}, {};
+    };
+    for i = 1:size(cases, 1)
+        columns = cases{i, 1};
+        rows = [{'onset' 'duration' 'trial_type'; '0.015' '0.015' 'D'; '0.065' '0' 'E'} ...
+            columns {'label'; 'a'; 'b'}];
+        writeRows(file, rows);
+        [out, ~, raw] = bids_importeventfile(EEG, file, 'eventtype', 'trial_type');
+        for field = {'event' 'urevent'}
+            events = out.(field{1});
+            [types, order] = sort({events.type});
+            events = events(order);
+            assert(isequal(types, {'D' 'E'}));
+            assert(isequal([events.latency], cases{i, 2}));
+            assert(isequal([events.duration], [1.5 0]));
+            assert(isequal({events.label}, {'a' 'b'}));
+            checkField(events, 'sample', cases{i, 3});
+            checkField(events, 'Sample', cases{i, 4});
+        end
+        if i == 1
+            assert(isequal(out.BIDS.eventInfo, {'onset' 'latency'; 'duration' 'duration'; ...
+                'Sample' 'Sample'; 'label' 'label'; 'trial_type' 'type'}));
+        elseif i == 8
+            assert(isequal(raw(2:3, 4), {'3'; ''}));
+        end
+    end
+    disp('test_bids_importeventfile: 12 sample cases passed');
+end
+
+function checkField(events, name, expected)
+    if isempty(expected)
+        assert(~isfield(events, name));
+    else
+        assert(isequal({events.(name)}, expected));
+    end
 end
 
 function writeEvents(file, fields)
@@ -77,6 +130,10 @@ function writeEvents(file, fields)
         end
         rows(:, end+1) = [fields(i); labels];
     end
+    writeRows(file, rows);
+end
+
+function writeRows(file, rows)
     fid = fopen(file, 'wt');
     for i = 1:3
         fprintf(fid, '%s\n', strjoin(rows(i, :), char(9)));
